@@ -145,7 +145,7 @@ const tokenEntry = await generateAdminAuthToken({
   adminEmail: adminUser.email,
   apiEnvironmentName: "staging",
   cacheIdentity: {
-    namespace: "cbh-admin-frontend",
+    namespace: "workplace-app",
     clientName: "admin-app",
     issuer: "clipboard-health-staging",
     tokenKind: "access",
@@ -191,7 +191,7 @@ const tokenEntry = await getOrCreateAdminAuthToken({
   adminEmail,
   apiEnvironmentName,
   cacheIdentity: {
-    namespace: "cbh-mobile-app",
+    namespace: "worker-app",
     audience: "monolith-api",
     clientName: "mobile-app",
     tokenKind: "access",
