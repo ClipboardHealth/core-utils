@@ -32,14 +32,13 @@ export type RelationshipPaths<
                     type?: infer RelationT;
                   }
                   ? RelationT extends keyof MapT
-                    ?
-                        | `${Prefix}${K}`
-                        | RelationshipPaths<
-                            MapT,
-                            z.infer<MapT[RelationT]>,
-                            Subtract<Depth, 1>,
-                            `${Prefix}${K}.`
-                          >
+                    ? | `${Prefix}${K}`
+                      | RelationshipPaths<
+                          MapT,
+                          z.infer<MapT[RelationT]>,
+                          Subtract<Depth, 1>,
+                          `${Prefix}${K}.`
+                        >
                     : never
                   : never
                 : never
