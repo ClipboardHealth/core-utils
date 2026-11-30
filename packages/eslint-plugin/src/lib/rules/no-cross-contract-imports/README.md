@@ -6,7 +6,7 @@ ESLint rule that forbids contract packages (`@clipboard-health/contract-*`, `@cl
 
 Contracts own the shape of their inputs and outputs. When one contract package imports another, the imported contract becomes an exact-pinned dependency of the importer, which:
 
-- **Vendors duplicate copies into every consumer.** Contract packages pin exact versions, so the importer's copy of the imported contract almost never dedupes with the consumer's own copy. At its worst, cbh-mobile-app carried nine copies of `contract-core` and multiple full copies of `contract-backend-main` through this mechanism, constructing every Zod schema in each copy at boot (ACT-5337).
+- **Vendors duplicate copies into every consumer.** Contract packages pin exact versions, so the importer's copy of the imported contract almost never dedupes with the consumer's own copy. At its worst, the Worker app carried nine copies of `contract-core` and multiple full copies of `contract-backend-main` through this mechanism, constructing every Zod schema in each copy at boot (ACT-5337).
 - **Risks dependency cycles.** `contract-backend-main` and `contract-home-health-api` once imported each other; exact-pinned cycles structurally never dedupe and can only be fixed by removing an edge (ACT-5356/ACT-5357).
 - **Couples release trains.** The importer must bump every time the imported contract changes, even when nothing it uses changed.
 
