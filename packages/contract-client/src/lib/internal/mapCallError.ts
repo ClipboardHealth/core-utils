@@ -16,7 +16,7 @@ import {
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
 } from "../telemetry";
 
-import { ResponseDecodeError } from "./preserveHttpError";
+import { findResponseDecodeError } from "./preserveHttpError";
 import { sanitizeIssue } from "./sanitizeIssue";
 
 interface ErrorOptions {
@@ -43,8 +43,17 @@ export function mapCallError(parameters: {
   if (validationError instanceof ValidationError) {
     return createValidationError({ ...parameters, validationError, requestValidation });
   }
-  if (cause instanceof ORPCError || cause instanceof ResponseDecodeError) {
+  if (cause instanceof ORPCError) {
     return createHttpError({ ...call, cause });
+  }
+  const decodeError = findResponseDecodeError(cause);
+  if (decodeError !== undefined) {
+    return new ContractClientHttpError({
+      ...call,
+      downstreamStatus: decodeError.status,
+      headers: decodeError.headers,
+      body: undefined,
+    });
   }
   const reason = toTransportReason(cause);
   if (reason !== undefined) {
@@ -56,17 +65,9 @@ export function mapCallError(parameters: {
 function createHttpError(parameters: {
   target: string;
   procedure: string;
-  cause: ORPCError<string, unknown> | ResponseDecodeError;
+  cause: ORPCError<string, unknown>;
 }): ContractClientHttpError {
   const { cause } = parameters;
-  if (cause instanceof ResponseDecodeError) {
-    return new ContractClientHttpError({
-      ...parameters,
-      downstreamStatus: cause.status,
-      headers: cause.headers,
-      body: cause.body,
-    });
-  }
   const data: unknown = cause.data;
   const response =
     typeof data === "object" &&

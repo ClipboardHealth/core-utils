@@ -158,9 +158,8 @@ describe(createContractClient, () => {
 
   it.each([503, 429])("preserves HTTP %i when JSON cannot be decoded", async (status) => {
     const { client, fetch, logger, metrics } = setup();
-    const body = "<html>Service unavailable</html>";
     fetch.mockResolvedValue(
-      new Response(body, {
+      new Response("<html>Service unavailable</html>", {
         status,
         headers: { "content-type": "application/json", "retry-after": "10" },
       }),
@@ -169,7 +168,7 @@ describe(createContractClient, () => {
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "http",
       downstreamStatus: status,
-      body,
+      body: undefined,
       headers: { "content-type": "application/json", "retry-after": "10" },
     });
     expect(logger.error).not.toHaveBeenCalled();
@@ -290,7 +289,7 @@ describe(createContractClient, () => {
     });
   });
 
-  it("preserves raw malformed multipart error bodies", async () => {
+  it("keeps the status when a multipart HTTP error body is malformed", async () => {
     const { client, fetch } = setup();
     fetch.mockResolvedValue(
       new Response("invalid multipart", {
@@ -302,54 +301,38 @@ describe(createContractClient, () => {
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 503,
-      body: "invalid multipart",
+      body: undefined,
     });
   });
 
-  it("keeps the status when an HTTP error body is unreadable", async () => {
+  it.each([
+    { "content-type": "application/json" },
+    { "content-type": "multipart/form-data" },
+    { "content-type": "text/plain" },
+    { "content-type": "application/octet-stream" },
+    { "content-type": "application/json", "content-disposition": "attachment; filename=error" },
+  ])("keeps the status when an HTTP error body with %o is unreadable", async (headers) => {
     const { client, fetch } = setup();
     const stream = new ReadableStream({
       start: (controller) => {
         controller.error(new Error("unreadable"));
       },
     });
-    fetch.mockResolvedValue(
-      new Response(stream, { status: 503, headers: { "content-type": "application/json" } }),
-    );
+    fetch.mockResolvedValue(new Response(stream, { status: 503, headers }));
     const result = await client.workers.get(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 503,
       body: undefined,
+      headers,
     });
   });
 
-  it("keeps the status when a multipart HTTP error body is unreadable", async () => {
-    const { client, fetch } = setup();
-    const stream = new ReadableStream({
-      start: (controller) => {
-        controller.error(new Error("unreadable"));
-      },
-    });
-    fetch.mockResolvedValue(
-      new Response(stream, { status: 503, headers: { "content-type": "multipart/form-data" } }),
-    );
-    const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 503,
-      body: undefined,
-    });
-  });
-
-  it.each(["text/event-stream", "text/plain", "application/octet-stream"])(
-    "does not read %s HTTP error bodies before oRPC does",
+  it.each(["application/json", "multipart/form-data", "text/event-stream", "text/plain"])(
+    "reads %s HTTP error bodies only once",
     async (contentType) => {
       const { client, fetch } = setup();
-      const response = new Response("event: done\n\n", {
-        status: 503,
-        headers: { "content-type": contentType },
-      });
+      const response = new Response("{", { status: 503, headers: { "content-type": contentType } });
       const clone = vi.spyOn(response, "clone");
       fetch.mockResolvedValue(response);
       const result = await client.workers.get(INPUT);

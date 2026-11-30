@@ -55,7 +55,7 @@ export function createContractClient<
       ...(options.link?.interceptors === undefined
         ? {}
         : { interceptors: [...options.link.interceptors] }),
-      adapterInterceptors: [preserveHttpError, ...(options.link?.adapterInterceptors ?? [])],
+      clientInterceptors: [preserveHttpError],
     }),
   );
 
