@@ -10,6 +10,7 @@ import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch
 
 import { type ContractClientError } from "./contractClientError";
 import { mapCallError } from "./internal/mapCallError";
+import { preserveHttpError } from "./internal/preserveHttpError";
 
 // oxlint-disable-next-line typescript/no-generated-empty-object-type -- This is oRPC's exact default context, preserving its optional context and options types.
 type DefaultContext = Record<never, never>;
@@ -54,9 +55,7 @@ export function createContractClient<
       ...(options.link?.interceptors === undefined
         ? {}
         : { interceptors: [...options.link.interceptors] }),
-      ...(options.link?.adapterInterceptors === undefined
-        ? {}
-        : { adapterInterceptors: [...options.link.adapterInterceptors] }),
+      adapterInterceptors: [preserveHttpError, ...(options.link?.adapterInterceptors ?? [])],
     }),
   );
 
@@ -73,6 +72,8 @@ export function createContractClient<
               options,
               procedure: path.join("."),
               route: router["~orpc"].route,
+              inputSchema: router["~orpc"].inputSchema,
+              outputSchema: router["~orpc"].outputSchema,
             }),
           );
         }

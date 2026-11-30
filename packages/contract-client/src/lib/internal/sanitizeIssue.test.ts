@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { sanitizeIssue } from "./sanitizeIssue";
+
+const OBJECT = z.object({ name: z.string() });
+
+describe(sanitizeIssue, () => {
+  it.each([
+    OBJECT.optional(),
+    OBJECT.nullable(),
+    OBJECT.default({ name: "default" }),
+    OBJECT.transform((value) => value),
+    OBJECT.refine(() => true),
+    z.preprocess((value) => value, OBJECT),
+    OBJECT.pipe(OBJECT),
+    z.lazy(() => OBJECT),
+    OBJECT.brand("profile"),
+    OBJECT.catch({ name: "fallback" }),
+    OBJECT.readonly(),
+    z.promise(OBJECT),
+    z.union([z.object({ other: z.number() }), OBJECT]),
+    z.discriminatedUnion("type", [
+      OBJECT.extend({ type: z.literal("profile") }),
+      z.object({ type: z.literal("other") }),
+    ]),
+    z.intersection(z.object({ other: z.number() }), OBJECT),
+  ])("retains known object keys through %s", (schema) => {
+    expect(sanitizeIssue({ message: "private", path: ["name"] }, schema)).toEqual({ path: "name" });
+  });
+
+  it.each([
+    { schema: z.record(z.number()), path: ["patient@example.com"], expected: "*" },
+    { schema: z.record(OBJECT), path: ["patient@example.com", "name"], expected: "*.name" },
+    {
+      schema: z.object({}).catchall(OBJECT),
+      path: ["patient@example.com", "name"],
+      expected: "*.name",
+    },
+    { schema: z.object({}).passthrough(), path: ["patient@example.com", "name"], expected: "*.*" },
+    { schema: OBJECT, path: ["unknown", "name"], expected: "*.*" },
+    { schema: z.union([OBJECT, z.record(z.string())]), path: ["unknown"], expected: "*" },
+    { schema: z.array(OBJECT), path: [0, "name"], expected: "0.name" },
+    { schema: z.array(OBJECT), path: ["unknown", "name"], expected: "*.*" },
+    { schema: z.tuple([OBJECT]), path: [0, "name"], expected: "0.name" },
+    { schema: z.tuple([]).rest(OBJECT), path: [1, "name"], expected: "1.name" },
+    { schema: z.tuple([]), path: [1, "name"], expected: "1.*" },
+    { schema: z.tuple([]), path: ["unknown"], expected: "*" },
+    { schema: z.map(OBJECT, OBJECT), path: [0, "key", "name"], expected: "0.*.name" },
+    { schema: z.map(OBJECT, OBJECT), path: [0, "value", "name"], expected: "0.*.name" },
+    { schema: undefined, path: ["private", 1, "name"], expected: "*.1.*" },
+    {
+      schema: { "~standard": { vendor: "other" } },
+      path: [{ key: "private" }, { key: 2 }],
+      expected: "*.2",
+    },
+    { schema: OBJECT, path: ["toString"], expected: "*" },
+  ])("sanitizes $expected", ({ schema, path, expected }) => {
+    expect(sanitizeIssue({ message: "private", path }, schema)).toEqual({ path: expected });
+  });
+
+  it("terminates recursive wrappers and retains reachable branch keys", () => {
+    const schema: z.ZodType = z.lazy(() => z.union([schema, OBJECT]));
+    expect(sanitizeIssue({ message: "private", path: ["name"] }, schema)).toEqual({ path: "name" });
+  });
+
+  it("omits absent paths and non-string codes", () => {
+    const numericCode = { message: "private", code: 42 };
+    const stringCode = { message: "private", code: "custom" };
+    expect(sanitizeIssue(numericCode, undefined)).toEqual({ path: "" });
+    expect(sanitizeIssue(stringCode, undefined)).toEqual({
+      path: "",
+      code: "custom",
+    });
+  });
+});

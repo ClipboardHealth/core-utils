@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/client";
-import { type Route, type SchemaIssue, ValidationError } from "@orpc/contract";
+import { type Route, ValidationError } from "@orpc/contract";
 
 import {
   type ContractClientError,
@@ -8,7 +8,6 @@ import {
   ContractClientResponseValidationError,
   ContractClientTransportError,
   ContractClientUnexpectedError,
-  type ContractValidationIssue,
 } from "../contractClientError";
 import {
   ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_LOG_MESSAGE,
@@ -16,6 +15,9 @@ import {
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
 } from "../telemetry";
+
+import { ResponseDecodeError } from "./preserveHttpError";
+import { sanitizeIssue } from "./sanitizeIssue";
 
 interface ErrorOptions {
   target: string;
@@ -28,6 +30,8 @@ export function mapCallError(parameters: {
   options: ErrorOptions;
   procedure: string;
   route: Route;
+  inputSchema: unknown;
+  outputSchema: unknown;
 }): ContractClientError {
   const { cause, options, procedure } = parameters;
   const call = { target: options.target, procedure, cause };
@@ -39,29 +43,46 @@ export function mapCallError(parameters: {
   if (validationError instanceof ValidationError) {
     return createValidationError({ ...parameters, validationError, requestValidation });
   }
-  if (cause instanceof ORPCError) {
-    const data: unknown = cause.data;
-    const response =
-      typeof data === "object" &&
-      data !== null &&
-      "body" in data &&
-      "headers" in data &&
-      "status" in data &&
-      data.status === cause.status
-        ? data
-        : undefined;
-    return new ContractClientHttpError({
-      ...call,
-      downstreamStatus: cause.status,
-      body: response === undefined ? data : response.body,
-      headers: response !== undefined && "headers" in response ? response.headers : undefined,
-    });
+  if (cause instanceof ORPCError || cause instanceof ResponseDecodeError) {
+    return createHttpError({ ...call, cause });
   }
   const reason = toTransportReason(cause);
   if (reason !== undefined) {
     return new ContractClientTransportError({ ...call, reason });
   }
   return new ContractClientUnexpectedError(call);
+}
+
+function createHttpError(parameters: {
+  target: string;
+  procedure: string;
+  cause: ORPCError<string, unknown> | ResponseDecodeError;
+}): ContractClientHttpError {
+  const { cause } = parameters;
+  if (cause instanceof ResponseDecodeError) {
+    return new ContractClientHttpError({
+      ...parameters,
+      downstreamStatus: cause.status,
+      headers: cause.headers,
+      body: cause.body,
+    });
+  }
+  const data: unknown = cause.data;
+  const response =
+    typeof data === "object" &&
+    data !== null &&
+    "body" in data &&
+    "headers" in data &&
+    "status" in data &&
+    data.status === cause.status
+      ? data
+      : undefined;
+  return new ContractClientHttpError({
+    ...parameters,
+    downstreamStatus: cause.status,
+    body: response === undefined ? data : response.body,
+    headers: response !== undefined && "headers" in response ? response.headers : undefined,
+  });
 }
 
 function toTransportReason(cause: unknown): ContractClientTransportError["reason"] | undefined {
@@ -87,12 +108,15 @@ function createValidationError(parameters: {
   options: ErrorOptions;
   procedure: string;
   route: Route;
+  inputSchema: unknown;
+  outputSchema: unknown;
   validationError: ValidationError;
   requestValidation: boolean;
 }): ContractClientRequestValidationError | ContractClientResponseValidationError {
   const { cause, options, procedure, route, validationError, requestValidation } = parameters;
   const call = { target: options.target, procedure, cause };
-  const issues = validationError.issues.map(sanitizeIssue);
+  const schema = requestValidation ? parameters.inputSchema : parameters.outputSchema;
+  const issues = validationError.issues.map((issue) => sanitizeIssue(issue, schema));
   const tags = {
     target: options.target,
     procedure,
@@ -125,13 +149,4 @@ function createValidationError(parameters: {
     // Metrics delivery must not prevent callers from handling the validation error.
   }
   return error;
-}
-
-function sanitizeIssue(issue: SchemaIssue): ContractValidationIssue {
-  return {
-    ...("code" in issue && typeof issue.code === "string" ? { code: issue.code } : {}),
-    path: (issue.path ?? [])
-      .map((segment) => String(typeof segment === "object" ? segment.key : segment))
-      .join("."),
-  };
 }
