@@ -250,24 +250,24 @@ describe(createContractClient, () => {
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain("42");
   });
 
-  it.each(["TimeoutError", "AbortError"])(
-    "returns timeout for %s with the original cause",
-    async (name) => {
-      const { client, fetch, logger, metrics } = setup();
-      const cause = new DOMException("Request interrupted", name);
-      fetch.mockRejectedValue(cause);
-      const result = await client.workers.get(INPUT);
-      expect(isFailure(result) && result.error).toBeInstanceOf(ContractClientTransportError);
-      expect(isFailure(result) && result.error).toMatchObject({
-        _tag: "transport",
-        reason: "timeout",
-        cause,
-      });
-      expect(isFailure(result) && result.error.cause).toBe(cause);
-      expect(logger.error).not.toHaveBeenCalled();
-      expect(metrics.increment).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    { name: "TimeoutError", reason: "timeout" },
+    { name: "AbortError", reason: "aborted" },
+  ])("returns $reason for $name with the original cause", async ({ name, reason }) => {
+    const { client, fetch, logger, metrics } = setup();
+    const cause = new DOMException("Request interrupted", name);
+    fetch.mockRejectedValue(cause);
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toBeInstanceOf(ContractClientTransportError);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "transport",
+      reason,
+      cause,
+    });
+    expect(isFailure(result) && result.error.cause).toBe(cause);
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(metrics.increment).not.toHaveBeenCalled();
+  });
 
   it("preserves the fetch failure and its nested network code", async () => {
     const { client, fetch, logger, metrics } = setup();

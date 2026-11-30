@@ -78,13 +78,13 @@ export async function loadWorkerProfiles(parameters: {
 
 All five error classes extend `ServiceError`; `ContractClientError` is their discriminated union. Branch on `_tag` or use `matchServiceResult` for exhaustive handling. Original causes are preserved without conversion. Construction errors, such as invalid contracts, may throw.
 
-| `_tag`               | Class                                   | Detection and fields                                                                                                                                                                                                  |
-| -------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `http`               | `ContractClientHttpError`               | An `ORPCError` from a downstream HTTP failure. `downstreamStatus` preserves the real status, `body` contains its decoded body or declared error data, and `headers` contains response headers when oRPC exposes them. |
-| `requestValidation`  | `ContractClientRequestValidationError`  | `BAD_REQUEST` with a `ValidationError` cause; no request is sent. `validationIssues` contains dotted paths and optional string codes.                                                                                 |
-| `responseValidation` | `ContractClientResponseValidationError` | An unwrapped `ValidationError` from response validation. `validationIssues` contains dotted paths and optional string codes.                                                                                          |
-| `transport`          | `ContractClientTransportError`          | `TimeoutError` or `AbortError` has `reason: "timeout"`; a fetch network `TypeError` has `reason: "network"`. The original error, including its nested network cause, is available as `cause`.                         |
-| `unexpected`         | `ContractClientUnexpectedError`         | Any other rejection, including caller interceptor errors. `cause` is the original value.                                                                                                                              |
+| `_tag`               | Class                                   | Detection and fields                                                                                                                                                                                                                                                                  |
+| -------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `http`               | `ContractClientHttpError`               | An `ORPCError` from a downstream HTTP failure. `downstreamStatus` preserves the real status, `body` contains its decoded body or declared error data, and `headers` contains response headers when oRPC exposes them.                                                                 |
+| `requestValidation`  | `ContractClientRequestValidationError`  | `BAD_REQUEST` with a `ValidationError` cause; no request is sent. `validationIssues` contains dotted paths and optional string codes.                                                                                                                                                 |
+| `responseValidation` | `ContractClientResponseValidationError` | An unwrapped `ValidationError` from response validation. `validationIssues` contains dotted paths and optional string codes.                                                                                                                                                          |
+| `transport`          | `ContractClientTransportError`          | A `TimeoutError` (such as `AbortSignal.timeout`) has `reason: "timeout"`, an `AbortError` from caller cancellation has `reason: "aborted"`, and a fetch network `TypeError` has `reason: "network"`. The original error, including its nested network cause, is available as `cause`. |
+| `unexpected`         | `ContractClientUnexpectedError`         | Any other rejection, including caller interceptor errors. `cause` is the original value.                                                                                                                                                                                              |
 
 `ServiceError.issues` retains its service-code and array-path shape. Validation errors expose the sanitized dotted-path details separately as `validationIssues: ContractValidationIssue[]`. Validation, transport and unexpected errors have `internal` service issues and status 500. HTTP statuses 400, 401, 403, 404, 409, 422 and 429 map to the corresponding service code; other statuses map to `internal` while preserving `downstreamStatus`.
 
@@ -100,6 +100,12 @@ Only contract validation failures produce package telemetry. HTTP, transport and
 The metric names and log messages are exported as `ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_METRIC`, `ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC`, `ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_LOG_MESSAGE` and `ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE`.
 
 Metric tags and log metadata contain `target`, the dotted `procedure` within the supplied contract, and the route's `method` and `path` template when defined. Undefined route tags are omitted. Logs also contain `logContext: "ContractClient"` and `issues`, each with a dotted `path` (including numeric indices) and a `code` only when it is a string. Input, output, headers, resolved URLs, issue messages and received values are never logged.
+
+A logger that takes one object, such as NestJS's `Logger` with object messages, needs a one-line adapter:
+
+```ts
+logger: { error: (message, metadata) => this.logger.error({ message, ...metadata }) },
+```
 
 ## Caller responsibilities
 

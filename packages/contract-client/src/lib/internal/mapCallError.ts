@@ -57,8 +57,19 @@ export function mapCallError(parameters: {
       headers: response !== undefined && "headers" in response ? response.headers : undefined,
     });
   }
-  if (cause instanceof Error && (cause.name === "TimeoutError" || cause.name === "AbortError")) {
-    return new ContractClientTransportError({ ...call, reason: "timeout" });
+  const reason = toTransportReason(cause);
+  if (reason !== undefined) {
+    return new ContractClientTransportError({ ...call, reason });
+  }
+  return new ContractClientUnexpectedError(call);
+}
+
+function toTransportReason(cause: unknown): ContractClientTransportError["reason"] | undefined {
+  if (cause instanceof Error && cause.name === "TimeoutError") {
+    return "timeout";
+  }
+  if (cause instanceof Error && cause.name === "AbortError") {
+    return "aborted";
   }
   if (
     cause instanceof TypeError &&
@@ -66,9 +77,9 @@ export function mapCallError(parameters: {
       cause.message,
     )
   ) {
-    return new ContractClientTransportError({ ...call, reason: "network" });
+    return "network";
   }
-  return new ContractClientUnexpectedError(call);
+  return undefined;
 }
 
 function createValidationError(parameters: {

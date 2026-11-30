@@ -80,9 +80,11 @@ export class ContractClientResponseValidationError extends ServiceError {
 
 export class ContractClientTransportError extends ServiceError {
   public readonly _tag = "transport";
-  public readonly reason: "timeout" | "network";
+  public readonly reason: "timeout" | "aborted" | "network";
 
-  public constructor(parameters: CallErrorParameters & { reason: "timeout" | "network" }) {
+  public constructor(
+    parameters: CallErrorParameters & { reason: "timeout" | "aborted" | "network" },
+  ) {
     const { target, procedure, cause, reason } = parameters;
     super({
       issues: [
