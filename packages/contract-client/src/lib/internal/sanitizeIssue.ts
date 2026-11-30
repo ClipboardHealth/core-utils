@@ -20,7 +20,7 @@ export function sanitizeIssue(issue: SchemaIssue, schema: unknown): ContractVali
       expandSchemas(candidate).map((expanded) => stepSchema(expanded, key)),
     );
     schemas = steps.flatMap((step) => step.schemas);
-    return typeof key === "number" || steps.some((step) => step.known) ? String(key) : "*";
+    return steps.some((step) => step.known) ? String(key) : "*";
   });
   return {
     ...("code" in issue && typeof issue.code === "string" ? { code: issue.code } : {}),

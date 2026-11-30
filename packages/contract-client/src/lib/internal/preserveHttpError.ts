@@ -16,34 +16,62 @@ export class ResponseDecodeError extends Error {
   }
 }
 
+type BodyFormat = "json" | "multipart";
+
+/**
+ * oRPC decodes a non-2xx body before it builds an `ORPCError`, so an undecodable body would lose
+ * the status. Only JSON and multipart decoding can fail; other bodies are left for oRPC to read once.
+ */
 export async function preserveHttpError<TContext extends ClientContext>(
   options: LinkFetchInterceptorOptions<TContext> & { next: () => Promise<Response> },
 ): Promise<Response> {
   const response = await options.next();
-  if (response.ok || response.headers.get("content-type")?.startsWith("text/event-stream")) {
-    return response;
-  }
-  let body: string | undefined;
-  try {
-    body = await response.clone().text();
-    await validateErrorBody(response, body);
-  } catch (cause) {
-    throw new ResponseDecodeError({ response, body, cause });
+  const format = response.ok ? undefined : decodedFormat(response);
+  if (format === "json") {
+    await checkJsonBody(response);
+  } else if (format === "multipart") {
+    await checkMultipartBody(response);
   }
   return response;
 }
 
-async function validateErrorBody(response: Response, body: string): Promise<void> {
+function decodedFormat(response: Response): BodyFormat | undefined {
   if (response.headers.has("content-disposition")) {
-    return;
+    return undefined;
   }
   const contentType = response.headers.get("content-type");
   if (!contentType || contentType.startsWith("application/json")) {
+    return "json";
+  }
+  return contentType.startsWith("multipart/form-data") ? "multipart" : undefined;
+}
+
+async function checkJsonBody(response: Response): Promise<void> {
+  let body: string | undefined;
+  try {
+    body = await response.clone().text();
     // oRPC's fetch decoder accepts an empty JSON body as undefined.
     if (body) {
       JSON.parse(body);
     }
-  } else if (contentType.startsWith("multipart/form-data")) {
+  } catch (cause) {
+    throw new ResponseDecodeError({ response, body, cause });
+  }
+}
+
+async function checkMultipartBody(response: Response): Promise<void> {
+  const raw = response.clone();
+  try {
     await response.clone().formData();
+  } catch (cause) {
+    throw new ResponseDecodeError({ response, body: await readText(raw), cause });
+  }
+}
+
+async function readText(response: Response): Promise<string | undefined> {
+  try {
+    return await response.text();
+  } catch {
+    return undefined;
   }
 }

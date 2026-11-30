@@ -324,21 +324,42 @@ describe(createContractClient, () => {
     });
   });
 
-  it("does not consume streaming HTTP error bodies", async () => {
+  it("keeps the status when a multipart HTTP error body is unreadable", async () => {
     const { client, fetch } = setup();
-    const response = new Response("event: done\n\n", {
-      status: 503,
-      headers: { "content-type": "text/event-stream" },
+    const stream = new ReadableStream({
+      start: (controller) => {
+        controller.error(new Error("unreadable"));
+      },
     });
-    const clone = vi.spyOn(response, "clone");
-    fetch.mockResolvedValue(response);
+    fetch.mockResolvedValue(
+      new Response(stream, { status: 503, headers: { "content-type": "multipart/form-data" } }),
+    );
     const result = await client.workers.get(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 503,
+      body: undefined,
     });
-    expect(clone).not.toHaveBeenCalled();
   });
+
+  it.each(["text/event-stream", "text/plain", "application/octet-stream"])(
+    "does not read %s HTTP error bodies before oRPC does",
+    async (contentType) => {
+      const { client, fetch } = setup();
+      const response = new Response("event: done\n\n", {
+        status: 503,
+        headers: { "content-type": contentType },
+      });
+      const clone = vi.spyOn(response, "clone");
+      fetch.mockResolvedValue(response);
+      const result = await client.workers.get(INPUT);
+      expect(isFailure(result) && result.error).toMatchObject({
+        _tag: "http",
+        downstreamStatus: 503,
+      });
+      expect(clone).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps declared oRPC error data as the body when no HTTP envelope exists", async () => {
     const { client, fetch } = setup();
@@ -656,7 +677,7 @@ describe(createContractClient, () => {
       logger,
     });
     const result = await client();
-    const issues = [{ path: "*.1.*" }, { path: "" }, { path: "", code: "custom" }];
+    const issues = [{ path: "*.*.*" }, { path: "" }, { path: "", code: "custom" }];
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "responseValidation",
       validationIssues: issues,

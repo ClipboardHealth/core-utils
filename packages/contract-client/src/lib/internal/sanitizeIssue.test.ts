@@ -46,15 +46,17 @@ describe(sanitizeIssue, () => {
     { schema: z.tuple([]).rest(OBJECT), path: [1, "name"], expected: "1.name" },
     { schema: z.tuple([]), path: [1, "name"], expected: "1.*" },
     { schema: z.tuple([]), path: ["unknown"], expected: "*" },
-    { schema: z.map(OBJECT, OBJECT), path: [0, "key", "name"], expected: "0.*.name" },
-    { schema: z.map(OBJECT, OBJECT), path: [0, "value", "name"], expected: "0.*.name" },
-    { schema: undefined, path: ["private", 1, "name"], expected: "*.1.*" },
+    { schema: z.map(OBJECT, OBJECT), path: [0, "key", "name"], expected: "*.*.name" },
+    { schema: z.map(OBJECT, OBJECT), path: [0, "value", "name"], expected: "*.*.name" },
+    { schema: undefined, path: ["private", 1, "name"], expected: "*.*.*" },
     {
       schema: { "~standard": { vendor: "other" } },
       path: [{ key: "private" }, { key: 2 }],
-      expected: "*.2",
+      expected: "*.*",
     },
     { schema: OBJECT, path: ["toString"], expected: "*" },
+    { schema: OBJECT, path: [123_456], expected: "*" },
+    { schema: z.set(OBJECT), path: [3], expected: "*" },
   ])("sanitizes $expected", ({ schema, path, expected }) => {
     expect(sanitizeIssue({ message: "private", path }, schema)).toEqual({ path: expected });
   });
