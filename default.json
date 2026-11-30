@@ -8,6 +8,7 @@
   ],
   "schedule": ["* 0-3 * * 2-5"],
   "addLabels": ["renovate"],
+  "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
   "platformAutomerge": true,
   "automergeType": "pr",
   "automergeSchedule": ["* 7-23 * * 1", "* * * * 2-4", "* 0-19 * * 5"],
