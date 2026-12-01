@@ -16,7 +16,7 @@ import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch
 
 import { type ContractClientError, ContractClientUnexpectedError } from "./contractClientError";
 import { mapCallError } from "./internal/mapCallError";
-import { decodeHttpError, preserveHttpError } from "./internal/preserveHttpError";
+import { decodeHttpError, preserveHttpError, preserveRedirect } from "./internal/preserveHttpError";
 
 // oxlint-disable-next-line typescript/no-generated-empty-object-type -- This is oRPC's exact default context, preserving its optional context and options types.
 type DefaultContext = Record<never, never>;
@@ -67,31 +67,31 @@ export function createContractClient<
   TRouter extends AnyContractRouter,
   TContext extends ClientContext = DefaultContext,
 >(contract: TRouter, options: ContractClientOptions<TContext>): ContractClient<TRouter, TContext> {
-  const client = createORPCClient<Client<TContext, unknown, unknown, never>>(
-    new OpenAPILink(contract, {
-      url: options.url,
-      ...(options.headers === undefined ? {} : { headers: options.headers }),
-      ...options.link,
-      plugins: [
-        ...(options.validateRequest === false
-          ? []
-          : [new RequestValidationPlugin<TContext>(contract)]),
-        new ResponseValidationPlugin<TContext>(contract),
-        ...(options.link?.plugins ?? []),
-      ],
-      ...(options.link?.interceptors === undefined
-        ? {}
-        : { interceptors: [...options.link.interceptors] }),
-      clientInterceptors: [preserveHttpError],
-      customErrorResponseBodyDecoder: decodeHttpError,
-    }),
-  );
+  const link = new OpenAPILink(contract, {
+    url: options.url,
+    ...(options.headers === undefined ? {} : { headers: options.headers }),
+    ...options.link,
+    plugins: [
+      ...(options.validateRequest === false
+        ? []
+        : [new RequestValidationPlugin<TContext>(contract)]),
+      new ResponseValidationPlugin<TContext>(contract),
+      ...(options.link?.plugins ?? []),
+    ],
+    ...(options.link?.interceptors === undefined
+      ? {}
+      : { interceptors: [...options.link.interceptors] }),
+    adapterInterceptors: [preserveRedirect, ...(options.link?.adapterInterceptors ?? [])],
+    clientInterceptors: [preserveHttpError],
+    customErrorResponseBodyDecoder: decodeHttpError,
+  });
 
-  function wrap(router: AnyContractRouter, underlying: typeof client, path: string[]): unknown {
+  function wrap(router: AnyContractRouter, path: string[]): unknown {
     if (isContractProcedure(router)) {
+      const client = createORPCClient<Client<TContext, unknown, unknown, never>>(link, { path });
       return async (...arguments_: Parameters<typeof client>) => {
         try {
-          const output = await underlying(...arguments_);
+          const output = await client(...arguments_);
           return success(output);
         } catch (cause) {
           try {
@@ -118,14 +118,10 @@ export function createContractClient<
       throw new TypeError("Expected a contract router");
     }
     return Object.fromEntries(
-      Object.entries(router).map(([key, value]) => [
-        key,
-        // oRPC exposes another callable client at every string key; the contract selects valid keys.
-        wrap(value, Reflect.get(underlying, key) as typeof client, [...path, key]),
-      ]),
+      Object.entries(router).map(([key, value]) => [key, wrap(value, [...path, key])]),
     );
   }
 
   // The contract walk preserves every key and the oRPC procedure's arguments; only its result changes.
-  return wrap(contract, client, []) as ContractClient<TRouter, TContext>;
+  return wrap(contract, []) as ContractClient<TRouter, TContext>;
 }

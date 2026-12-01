@@ -3,6 +3,9 @@ import { z } from "zod";
 
 import { type ContractValidationIssue } from "../contractClientError";
 
+const MAX_SCHEMA_WORK = 1024;
+const ZOD_V3_KINDS = new Set<unknown>(Object.values(z.ZodFirstPartyTypeKind));
+
 class MapEntry {
   public constructor(public readonly schemas: { key: unknown; value: unknown }) {}
 }
@@ -12,16 +15,30 @@ interface PathStep {
   schemas: unknown[];
 }
 
+type ZodSchema = Record<string, unknown> & { _def: Record<string, unknown> };
+type TraversableSchema = ZodSchema | MapEntry;
+
+interface WorkBudget {
+  remaining: number;
+}
+
 export function sanitizeIssue(issue: SchemaIssue, schema: unknown): ContractValidationIssue {
   let schemas = [schema];
+  const budget = { remaining: MAX_SCHEMA_WORK };
   const path = (issue.path ?? []).map((segment) => {
     const key = typeof segment === "object" ? segment.key : segment;
     const seen = new Set<unknown>();
     const steps = schemas.flatMap((candidate) =>
-      expandSchemas(candidate, seen).map((expanded) => stepSchema(expanded, key)),
+      expandSchemas(candidate, seen, budget).map((expanded) => {
+        if (budget.remaining <= 0) {
+          return { known: false, schemas: [] };
+        }
+        budget.remaining -= 1;
+        return stepSchema(expanded, key);
+      }),
     );
     schemas = [...new Set(steps.flatMap((step) => step.schemas))];
-    return steps.some((step) => step.known) ? String(key) : "*";
+    return budget.remaining > 0 && steps.some((step) => step.known) ? String(key) : "*";
   });
   return {
     ...("code" in issue && typeof issue.code === "string" ? { code: issue.code } : {}),
@@ -29,93 +46,107 @@ export function sanitizeIssue(issue: SchemaIssue, schema: unknown): ContractVali
   };
 }
 
-function expandSchemas(schema: unknown, seen: Set<unknown>): unknown[] {
+function expandSchemas(
+  schema: unknown,
+  seen: Set<unknown>,
+  budget: WorkBudget,
+): TraversableSchema[] {
+  if (budget.remaining <= 0) {
+    return [];
+  }
+  budget.remaining -= 1;
   if (schema instanceof MapEntry) {
     return [schema];
   }
-  if (!(schema instanceof z.ZodType) || seen.has(schema)) {
+  if (!isZodSchema(schema) || seen.has(schema)) {
     return [];
   }
   seen.add(schema);
-  const children = unwrapSchema(schema);
+  const children = unwrapSchema(schema._def);
   return children === undefined
     ? [schema]
-    : children.flatMap((child) => expandSchemas(child, seen));
+    : children.flatMap((child) => expandSchemas(child, seen, budget));
 }
 
-function unwrapSchema(schema: unknown): unknown[] | undefined {
-  if (
-    schema instanceof z.ZodOptional ||
-    schema instanceof z.ZodNullable ||
-    schema instanceof z.ZodBranded ||
-    schema instanceof z.ZodReadonly ||
-    schema instanceof z.ZodPromise
-  ) {
-    return childSchemas(schema.unwrap());
+function unwrapSchema(definition: Record<string, unknown>): unknown[] | undefined {
+  switch (definition["typeName"]) {
+    case z.ZodFirstPartyTypeKind.ZodOptional:
+    case z.ZodFirstPartyTypeKind.ZodNullable:
+    case z.ZodFirstPartyTypeKind.ZodReadonly:
+    case z.ZodFirstPartyTypeKind.ZodDefault:
+    case z.ZodFirstPartyTypeKind.ZodCatch:
+      return [definition["innerType"]];
+    case z.ZodFirstPartyTypeKind.ZodBranded:
+    case z.ZodFirstPartyTypeKind.ZodPromise:
+      return [definition["type"]];
+    case z.ZodFirstPartyTypeKind.ZodUnion:
+    case z.ZodFirstPartyTypeKind.ZodDiscriminatedUnion:
+      return isSchemaArray(definition["options"]) ? definition["options"] : [];
+    case z.ZodFirstPartyTypeKind.ZodEffects:
+      return [definition["schema"]];
+    case z.ZodFirstPartyTypeKind.ZodLazy:
+      return isSchemaFactory(definition["getter"]) ? [definition["getter"]()] : [];
+    case z.ZodFirstPartyTypeKind.ZodPipeline:
+      return [definition["in"], definition["out"]];
+    case z.ZodFirstPartyTypeKind.ZodIntersection:
+      return [definition["left"], definition["right"]];
+    default:
+      return undefined;
   }
-  if (schema instanceof z.ZodUnion || schema instanceof z.ZodDiscriminatedUnion) {
-    const options: unknown[] = schema.options;
-    return options;
-  }
-  return unwrapOtherSchema(schema);
 }
 
-function unwrapOtherSchema(schema: unknown): unknown[] | undefined {
-  if (schema instanceof z.ZodDefault) {
-    return childSchemas(schema.removeDefault());
-  }
-  if (schema instanceof z.ZodCatch) {
-    return childSchemas(schema.removeCatch());
-  }
-  if (schema instanceof z.ZodEffects) {
-    return childSchemas(schema.innerType());
-  }
-  if (schema instanceof z.ZodLazy) {
-    return childSchemas(schema.schema);
-  }
-  if (schema instanceof z.ZodPipeline) {
-    return childSchemas(schema._def.in, schema._def.out);
-  }
-  if (schema instanceof z.ZodIntersection) {
-    return childSchemas(schema._def.left, schema._def.right);
-  }
-  return undefined;
-}
-
-function stepSchema(schema: unknown, key: PropertyKey): PathStep {
-  if (schema instanceof z.ZodObject) {
-    const shape: Record<PropertyKey, unknown> = schema.shape;
-    const known = Object.hasOwn(shape, key);
-    return { known, schemas: [known ? shape[key] : schema._def.catchall] };
-  }
-  if (schema instanceof z.ZodArray && typeof key === "number") {
-    return { known: true, schemas: [schema.element] };
-  }
-  if (schema instanceof z.ZodTuple && typeof key === "number") {
-    return { known: true, schemas: [schema.items[key] ?? schema._def.rest] };
-  }
-  return stepDynamicSchema(schema, key);
-}
-
-function stepDynamicSchema(schema: unknown, key: PropertyKey): PathStep {
-  if (schema instanceof z.ZodRecord) {
-    return { known: false, schemas: [schema.valueSchema] };
-  }
-  if (schema instanceof z.ZodMap) {
-    return {
-      known: false,
-      schemas: [new MapEntry({ key: schema.keySchema, value: schema.valueSchema })],
-    };
-  }
+function stepSchema(schema: TraversableSchema, key: PropertyKey): PathStep {
   if (schema instanceof MapEntry) {
     return {
       known: false,
       schemas: [key === "key" ? schema.schemas.key : schema.schemas.value],
     };
   }
-  return { known: false, schemas: [] };
+  const definition = schema._def;
+  switch (definition["typeName"]) {
+    case z.ZodFirstPartyTypeKind.ZodObject: {
+      const shape = schema["shape"];
+      if (!isRecord(shape)) {
+        return { known: false, schemas: [] };
+      }
+      const known = Object.hasOwn(shape, key);
+      return { known, schemas: [known ? Reflect.get(shape, key) : definition["catchall"]] };
+    }
+    case z.ZodFirstPartyTypeKind.ZodArray:
+      return typeof key === "number"
+        ? { known: true, schemas: [definition["type"]] }
+        : { known: false, schemas: [] };
+    case z.ZodFirstPartyTypeKind.ZodTuple:
+      return typeof key === "number" && Array.isArray(definition["items"])
+        ? { known: true, schemas: [definition["items"][key] ?? definition["rest"]] }
+        : { known: false, schemas: [] };
+    case z.ZodFirstPartyTypeKind.ZodRecord:
+    case z.ZodFirstPartyTypeKind.ZodSet:
+      return { known: false, schemas: [definition["valueType"]] };
+    case z.ZodFirstPartyTypeKind.ZodMap:
+      return {
+        known: false,
+        schemas: [new MapEntry({ key: definition["keyType"], value: definition["valueType"] })],
+      };
+    default:
+      return { known: false, schemas: [] };
+  }
 }
 
-function childSchemas(...schemas: unknown[]): unknown[] {
-  return schemas;
+function isZodSchema(schema: unknown): schema is ZodSchema {
+  return (
+    isRecord(schema) && isRecord(schema["_def"]) && ZOD_V3_KINDS.has(schema["_def"]["typeName"])
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSchemaArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isSchemaFactory(value: unknown): value is () => unknown {
+  return typeof value === "function";
 }

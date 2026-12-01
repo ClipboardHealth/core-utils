@@ -53,7 +53,7 @@ export async function mapCallError(parameters: {
   }
   const httpError = findDownstreamHttpError(cause);
   const reason = toTransportReason(httpError?.cause ?? cause);
-  if (reason !== undefined && (httpError === undefined || reason !== "network")) {
+  if (reason !== undefined) {
     return new ContractClientTransportError({ ...call, reason });
   }
   if (httpError !== undefined) {
@@ -83,7 +83,7 @@ function toTransportReason(cause: unknown): ContractClientTransportError["reason
   }
   if (
     cause instanceof TypeError &&
-    /fetch failed|failed to fetch|networkerror|network request failed|load failed/i.test(
+    /fetch failed|failed to fetch|networkerror|network request failed|load failed|terminated/i.test(
       cause.message,
     )
   ) {

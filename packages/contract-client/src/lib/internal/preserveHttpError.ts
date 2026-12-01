@@ -5,6 +5,9 @@ import { type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
 type ClientInterceptor<TContext extends ClientContext> = NonNullable<
   OpenAPILinkOptions<TContext>["clientInterceptors"]
 >[number];
+type AdapterInterceptor<TContext extends ClientContext> = NonNullable<
+  OpenAPILinkOptions<TContext>["adapterInterceptors"]
+>[number];
 type LazyResponse = Awaited<ReturnType<ClientInterceptor<ClientContext>>>;
 
 export class DownstreamHttpError extends Error {
@@ -33,16 +36,40 @@ export function decodeHttpError(deserialized: unknown, response: LazyResponse): 
   throw new DownstreamHttpError({ response, body: deserialized });
 }
 
-/** Preserves redirects and body read failures that do not reach the codec's error decoder. */
+/** Releases redirects before the fetch adapter replaces their body with a lazy reader. */
+export async function preserveRedirect<TContext extends ClientContext>(
+  options: Parameters<AdapterInterceptor<TContext>>[0],
+): Promise<Response> {
+  const response = await options.next();
+  if (response.status >= 300 && response.status < 400) {
+    try {
+      await response.body?.cancel();
+    } catch {
+      // A failed cancellation does not change the received HTTP failure.
+    }
+    const headers: LazyResponse["headers"] = {};
+    response.headers.forEach((value, key) => {
+      const previous = headers[key];
+      headers[key] =
+        previous === undefined
+          ? value
+          : [...(Array.isArray(previous) ? previous : [previous]), value];
+    });
+    throw new DownstreamHttpError({
+      response: { status: response.status, headers },
+      body: undefined,
+    });
+  }
+  return response;
+}
+
+/** Preserves body read failures that do not reach the codec's error decoder. */
 export async function preserveHttpError<TContext extends ClientContext>(
   options: StandardLinkClientInterceptorOptions<TContext> & {
     next: () => Promise<LazyResponse>;
   },
 ): Promise<LazyResponse> {
   const response = await options.next();
-  if (response.status >= 300 && response.status < 400) {
-    throw new DownstreamHttpError({ response, body: undefined });
-  }
   const { body } = response;
   response.body = async () => {
     try {

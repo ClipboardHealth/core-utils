@@ -57,6 +57,35 @@ describe(sanitizeIssue, () => {
     { schema: OBJECT, path: ["toString"], expected: "*" },
     { schema: OBJECT, path: [123_456], expected: "*" },
     { schema: z.set(OBJECT), path: [3], expected: "*" },
+    {
+      schema: { _def: { typeName: "ZodObject" }, shape: { name: z.string() } },
+      path: ["name"],
+      expected: "name",
+    },
+    {
+      schema: { _def: { typeName: "ZodObject" }, shape: undefined },
+      path: ["name"],
+      expected: "*",
+    },
+    { schema: { _def: { typeName: "ZodObject" }, shape: [] }, path: ["name"], expected: "*" },
+    {
+      schema: { _def: { typeName: "ZodUnion", options: undefined } },
+      path: ["name"],
+      expected: "*",
+    },
+    { schema: { _def: { typeName: "ZodLazy", getter: undefined } }, path: ["name"], expected: "*" },
+    { schema: { _def: { typeName: "ZodTuple", items: undefined } }, path: [0], expected: "*" },
+    {
+      schema: { _def: { type: "object" }, shape: { name: z.string() } },
+      path: ["name"],
+      expected: "*",
+    },
+    {
+      schema: { _def: { typeName: "OtherSchema" }, shape: { name: z.string() } },
+      path: ["name"],
+      expected: "*",
+    },
+    { schema: { _def: undefined }, path: ["name"], expected: "*" },
   ])("sanitizes $expected", ({ schema, path, expected }) => {
     expect(sanitizeIssue({ message: "private", path }, schema)).toEqual({ path: expected });
   });
@@ -79,6 +108,36 @@ describe(sanitizeIssue, () => {
       path: `${"next.".repeat(40)}name.*`,
     });
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("bounds fresh lazy factories across the whole path and masks the exhausted tail", () => {
+    function createNode(): z.ZodType {
+      return z.lazy(() =>
+        z.discriminatedUnion("type", [
+          z.object({ type: z.literal("worker"), next: createNode(), name: z.string() }),
+          z.object({ type: z.literal("workplace"), next: createNode(), name: z.string() }),
+        ]),
+      );
+    }
+    const path = [...Array.from({ length: 25 }, () => "next"), "name", "private"];
+    const started = performance.now();
+    const result = sanitizeIssue({ message: "private", path }, createNode());
+    expect(result.path).toBe(
+      `${"next.".repeat(7)}${Array.from({ length: 20 }, () => "*").join(".")}`,
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("retains verified keys in rejected set elements while masking their positions", () => {
+    const schema = z.set(OBJECT);
+    const result = schema.safeParse(new Set([{ name: 1 }]));
+    expect(result.success).toBe(false);
+    if (result.success) {
+      throw new Error("Expected invalid set element");
+    }
+    expect(result.error.issues.map((issue) => sanitizeIssue(issue, schema))).toEqual([
+      { path: "*.name", code: "invalid_type" },
+    ]);
   });
 
   it("omits absent paths and non-string codes", () => {
