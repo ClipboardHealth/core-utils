@@ -893,23 +893,28 @@ describe(createContractClient, () => {
 
   it("uses a matching error schema when another schema for the same status throws", async () => {
     const { fetch, logger } = setup();
-    const throwing = z.object({ first: z.string() }).superRefine(() => {
+    const refinement = vi.fn(() => {
       throw new Error("refinement bug");
     });
     const client = createContractClient(
       CONTRACT.workers.get.errors({
-        FIRST: { status: 409, data: throwing },
+        FIRST: { status: 409, data: z.object({ first: z.string() }).superRefine(refinement) },
         SECOND: { status: 409, data: z.object({ second: z.string() }) },
       }),
       { url: "https://example.com", logger },
     );
-    fetch.mockResolvedValue(Response.json({ second: "taken" }, { status: 409 }));
+    fetch.mockResolvedValue(
+      Response.json({ first: "reaches the refinement", second: "taken" }, { status: 409 }),
+    );
     const result = await client(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 409,
-      body: { second: "taken" },
     });
+    expect(isFailure(result) && result.error._tag === "http" && result.error.body).toStrictEqual({
+      second: "taken",
+    });
+    expect(refinement).toHaveBeenCalled();
   });
 
   it("returns unexpected when mapping a failure throws", async () => {
