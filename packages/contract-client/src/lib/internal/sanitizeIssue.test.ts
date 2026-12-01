@@ -161,11 +161,11 @@ describe(sanitizeIssue, () => {
     const options = new Proxy(
       Array.from({ length: 5000 }, () => z.object({ name: z.string() })),
       {
-        get(target, key, receiver) {
+        get(target, key, receiver): unknown {
           if (typeof key === "string" && /^\d+$/.test(key)) {
             visited.add(key);
           }
-          return Reflect.get(target, key, receiver) as unknown;
+          return Reflect.get(target, key, receiver);
         },
       },
     );
