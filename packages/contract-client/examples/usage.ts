@@ -19,7 +19,6 @@ export async function loadWorkerProfiles(parameters: {
 }): Promise<string> {
   const { url, getToken, logger, metrics } = parameters;
   const client = createContractClient(workerProfilesContract, {
-    target: "backend-main",
     url,
     headers: async () => ({ authorization: await getToken() }),
     logger,

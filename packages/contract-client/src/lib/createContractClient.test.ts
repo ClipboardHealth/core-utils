@@ -48,7 +48,6 @@ const CONTRACT = {
 const INPUT = { params: { workerId: "worker-123" }, query: { limit: 2 } };
 const BODY = { name: "Test Worker", createdAt: "2026-01-02T03:04:05.000Z" };
 const TAGS = {
-  target: "backend-main",
   procedure: "workers.get",
   method: "GET",
   path: "/workers/{workerId}",
@@ -64,7 +63,6 @@ function setup(options: Partial<ContractClientOptions> = {}) {
   const logger = { error: vi.fn() };
   const metrics = { increment: vi.fn() };
   const client = createContractClient(CONTRACT, {
-    target: "backend-main",
     url: "https://example.com",
     logger,
     metrics,
@@ -147,9 +145,7 @@ describe(createContractClient, () => {
         headers: { "retry-after": "10" },
         issues: [{ code }],
       });
-      expect(result.error.message).toBe(
-        `[${code}]: backend-main workers.get responded with ${status}`,
-      );
+      expect(result.error.message).toBe(`[${code}]: workers.get responded with ${status}`);
       expect(result.error.cause).toBeInstanceOf(ORPCError);
       expect(logger.error).not.toHaveBeenCalled();
       expect(metrics.increment).not.toHaveBeenCalled();
@@ -409,7 +405,6 @@ describe(createContractClient, () => {
           ? oc.route({ method: "POST", path: "/", inputStructure: "detailed" }).input(schema)
           : oc.route({ method: "POST", path: "/" }).output(schema);
       const client = createContractClient(contract, {
-        target: "backend-main",
         url: "https://example.com",
         logger,
       });
@@ -443,7 +438,7 @@ describe(createContractClient, () => {
           ),
         }),
       ),
-      { target: "backend-main", url: "https://example.com", logger },
+      { url: "https://example.com", logger },
     );
     const result = await client();
     expect(isFailure(result) && result.error).toMatchObject({
@@ -550,7 +545,6 @@ describe(createContractClient, () => {
   it("works without metrics and omits undefined route tags", async () => {
     const logger = { error: vi.fn() };
     const client = createContractClient(CONTRACT, {
-      target: "backend-main",
       url: "https://example.com",
       logger,
     });
@@ -561,7 +555,6 @@ describe(createContractClient, () => {
     expect(logger.error).toHaveBeenCalledExactlyOnceWith(
       ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_LOG_MESSAGE,
       {
-        target: "backend-main",
         procedure: "defaultRoute",
         logContext: "ContractClient",
         issues: [{ code: "invalid_type", path: "names.0" }],
@@ -599,7 +592,6 @@ describe(createContractClient, () => {
     const fetch = vi.fn().mockResolvedValue(Response.json("unvalidated output"));
     vi.stubGlobal("fetch", fetch);
     const client = createContractClient(oc.route({ method: "GET", path: "/" }), {
-      target: "backend-main",
       url: "https://example.com",
       logger: { error: vi.fn() },
     });
@@ -655,7 +647,6 @@ describe(createContractClient, () => {
       },
     });
     const client = createContractClient(contract, {
-      target: "backend-main",
       url: "https://example.com",
       logger,
     });
@@ -669,7 +660,6 @@ describe(createContractClient, () => {
     expect(logger.error).toHaveBeenCalledExactlyOnceWith(
       ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
       {
-        target: "backend-main",
         procedure: "",
         method: "GET",
         path: "/custom",
@@ -686,7 +676,6 @@ describe(createContractClient, () => {
       expect(() =>
         // @ts-expect-error Invalid runtime contracts are intentionally outside the public type.
         createContractClient(invalid, {
-          target: "backend-main",
           url: "https://example.com",
           logger,
         }),

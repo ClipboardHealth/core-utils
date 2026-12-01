@@ -16,7 +16,6 @@ import { preserveHttpError } from "./internal/preserveHttpError";
 type DefaultContext = Record<never, never>;
 
 export interface ContractClientOptions<TContext extends ClientContext = DefaultContext> {
-  target: string;
   url: OpenAPILinkOptions<TContext>["url"];
   headers?: OpenAPILinkOptions<TContext>["headers"];
   logger: { error(message: string, metadata: Record<string, unknown>): void };

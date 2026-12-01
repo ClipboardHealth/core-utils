@@ -19,7 +19,7 @@ npm install @clipboard-health/contract-client @clipboard-health/util-ts @orpc/cl
 
 ## Usage
 
-Use a service's shared contract to construct a client. Request validation defaults to `true`; set `validateRequest: false` to disable it. Response validation always runs. `headers` supports asynchronous authentication, `url` accepts the same values as `OpenAPILink`, and `link` accepts caller-owned `plugins`, `interceptors` and `adapterInterceptors`. Call options preserve oRPC's `signal`, `context` and `lastEventId` types; optional inputs stay optional.
+Use a service's shared contract to construct a client. The options are required `url` and `logger`, and optional `headers`, `metrics`, `validateRequest` and `link`. Request validation defaults to `true`; set `validateRequest: false` to disable it. Response validation always runs. `headers` supports asynchronous authentication, `url` accepts the same values as `OpenAPILink`, and `link` accepts caller-owned `plugins`, `interceptors` and `adapterInterceptors`. Call options preserve oRPC's `signal`, `context` and `lastEventId` types; optional inputs stay optional.
 
 <embedex source="packages/contract-client/examples/usage.ts">
 
@@ -44,7 +44,6 @@ export async function loadWorkerProfiles(parameters: {
 }): Promise<string> {
   const { url, getToken, logger, metrics } = parameters;
   const client = createContractClient(workerProfilesContract, {
-    target: "backend-main",
     url,
     headers: async () => ({ authorization: await getToken() }),
     logger,
@@ -99,7 +98,7 @@ Only contract validation failures produce package telemetry. HTTP failures, incl
 
 The metric names and log messages are exported as `ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_METRIC`, `ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC`, `ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_LOG_MESSAGE` and `ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE`.
 
-Metric tags and log metadata contain `target`, the dotted `procedure` within the supplied contract, and the route's `method` and `path` template when defined. Undefined route tags are omitted. Logs also contain `logContext: "ContractClient"` and `issues`, each with a dotted `path` and a `code` only when it is a string. Paths retain object-schema keys and array or tuple indices that the schema verifies; dynamic keys (such as record, map, set, catchall and passthrough keys) and every other segment become `*`, so a non-Zod schema logs only `*` segments. Returned `validationIssues` use the same sanitization. Input, output, headers, resolved URLs, issue messages and received values are never logged.
+Metric tags and log metadata contain the dotted `procedure` within the supplied contract, and the route's `method` and `path` template when defined. Undefined route tags are omitted. Logs also contain `logContext: "ContractClient"` and `issues`, each with a dotted `path` and a `code` only when it is a string. Paths retain object-schema keys and array or tuple indices that the schema verifies; dynamic keys (such as record, map, set, catchall and passthrough keys) and every other segment become `*`, so a non-Zod schema logs only `*` segments. Returned `validationIssues` use the same sanitization. Input, output, headers, resolved URLs, issue messages and received values are never logged.
 
 A logger that takes one object, such as NestJS's `Logger` with object messages, needs a one-line adapter:
 

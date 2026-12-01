@@ -20,7 +20,6 @@ import { findResponseDecodeError } from "./preserveHttpError";
 import { sanitizeIssue } from "./sanitizeIssue";
 
 interface ErrorOptions {
-  target: string;
   logger: { error(message: string, metadata: Record<string, unknown>): void };
   metrics?: { increment(name: string, value: number, tags?: Record<string, string>): void };
 }
@@ -33,8 +32,8 @@ export function mapCallError(parameters: {
   inputSchema: unknown;
   outputSchema: unknown;
 }): ContractClientError {
-  const { cause, options, procedure } = parameters;
-  const call = { target: options.target, procedure, cause };
+  const { cause, procedure } = parameters;
+  const call = { procedure, cause };
   const requestValidation =
     cause instanceof ORPCError &&
     cause.code === "BAD_REQUEST" &&
@@ -63,7 +62,6 @@ export function mapCallError(parameters: {
 }
 
 function createHttpError(parameters: {
-  target: string;
   procedure: string;
   cause: ORPCError<string, unknown>;
 }): ContractClientHttpError {
@@ -115,11 +113,10 @@ function createValidationError(parameters: {
   requestValidation: boolean;
 }): ContractClientRequestValidationError | ContractClientResponseValidationError {
   const { cause, options, procedure, route, validationError, requestValidation } = parameters;
-  const call = { target: options.target, procedure, cause };
+  const call = { procedure, cause };
   const schema = requestValidation ? parameters.inputSchema : parameters.outputSchema;
   const issues = validationError.issues.map((issue) => sanitizeIssue(issue, schema));
   const tags = {
-    target: options.target,
     procedure,
     ...(route.method === undefined ? {} : { method: route.method }),
     ...(route.path === undefined ? {} : { path: route.path }),

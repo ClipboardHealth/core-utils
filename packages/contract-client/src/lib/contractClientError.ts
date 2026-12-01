@@ -6,7 +6,6 @@ export interface ContractValidationIssue {
 }
 
 interface CallErrorParameters {
-  target: string;
   procedure: string;
   cause: unknown;
 }
@@ -24,12 +23,12 @@ export class ContractClientHttpError extends ServiceError {
       headers?: unknown;
     },
   ) {
-    const { target, procedure, downstreamStatus, cause, body, headers } = parameters;
+    const { procedure, downstreamStatus, cause, body, headers } = parameters;
     super({
       issues: [
         {
           code: httpErrorCode(downstreamStatus),
-          message: `${target} ${procedure} responded with ${downstreamStatus}`,
+          message: `${procedure} responded with ${downstreamStatus}`,
         },
       ],
       cause,
@@ -45,12 +44,12 @@ export class ContractClientRequestValidationError extends ServiceError {
   public readonly validationIssues: ContractValidationIssue[];
 
   public constructor(parameters: CallErrorParameters & { issues: ContractValidationIssue[] }) {
-    const { target, procedure, cause, issues } = parameters;
+    const { procedure, cause, issues } = parameters;
     super({
       issues: [
         {
           code: ERROR_CODES.internal,
-          message: `${target} ${procedure} request failed contract validation`,
+          message: `${procedure} request failed contract validation`,
         },
       ],
       cause,
@@ -64,12 +63,12 @@ export class ContractClientResponseValidationError extends ServiceError {
   public readonly validationIssues: ContractValidationIssue[];
 
   public constructor(parameters: CallErrorParameters & { issues: ContractValidationIssue[] }) {
-    const { target, procedure, cause, issues } = parameters;
+    const { procedure, cause, issues } = parameters;
     super({
       issues: [
         {
           code: ERROR_CODES.internal,
-          message: `${target} ${procedure} response failed contract validation`,
+          message: `${procedure} response failed contract validation`,
         },
       ],
       cause,
@@ -85,11 +84,9 @@ export class ContractClientTransportError extends ServiceError {
   public constructor(
     parameters: CallErrorParameters & { reason: "timeout" | "aborted" | "network" },
   ) {
-    const { target, procedure, cause, reason } = parameters;
+    const { procedure, cause, reason } = parameters;
     super({
-      issues: [
-        { code: ERROR_CODES.internal, message: `${target} ${procedure} failed due to ${reason}` },
-      ],
+      issues: [{ code: ERROR_CODES.internal, message: `${procedure} failed due to ${reason}` }],
       cause,
     });
     this.reason = reason;
@@ -100,11 +97,9 @@ export class ContractClientUnexpectedError extends ServiceError {
   public readonly _tag = "unexpected";
 
   public constructor(parameters: CallErrorParameters) {
-    const { target, procedure, cause } = parameters;
+    const { procedure, cause } = parameters;
     super({
-      issues: [
-        { code: ERROR_CODES.internal, message: `${target} ${procedure} failed unexpectedly` },
-      ],
+      issues: [{ code: ERROR_CODES.internal, message: `${procedure} failed unexpectedly` }],
       cause,
     });
   }
