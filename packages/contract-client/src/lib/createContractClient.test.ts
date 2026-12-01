@@ -508,12 +508,8 @@ describe(createContractClient, () => {
       ),
     );
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 409,
-      body: "replaced",
-      headers: undefined,
-    });
+    expect(isFailure(result) && result.error).toMatchObject({ _tag: "unexpected" });
+    expect(isFailure(result) && result.error.cause).toBeInstanceOf(ORPCError);
   });
 
   it("does not accept oRPC's parse wrapper around a redirect marker", async () => {
@@ -545,29 +541,11 @@ describe(createContractClient, () => {
     });
   });
 
-  it.each([
-    { data: undefined, body: undefined, headers: undefined },
-    { data: null, body: null, headers: undefined },
-    { data: "unavailable", body: "unavailable", headers: undefined },
-    { data: {}, body: {}, headers: undefined },
-    { data: { body: "unavailable" }, body: { body: "unavailable" }, headers: undefined },
-    {
-      data: { body: "unavailable", headers: {} },
-      body: { body: "unavailable", headers: {} },
-      headers: undefined,
-    },
-    {
-      data: { body: "unavailable", headers: {}, status: 404 },
-      body: { body: "unavailable", headers: {}, status: 404 },
-      headers: undefined,
-    },
-    {
+  it("returns an ORPCError a caller interceptor throws as unexpected", async () => {
+    const cause = new ORPCError("SERVICE_UNAVAILABLE", {
+      status: 503,
       data: { body: "unavailable", headers: { "retry-after": "10" }, status: 503 },
-      body: "unavailable",
-      headers: { "retry-after": "10" },
-    },
-  ])("retains the plain ORPCError fallback for $data", async ({ data, body, headers }) => {
-    const cause = new ORPCError("SERVICE_UNAVAILABLE", { status: 503, data });
+    });
     const { client, fetch } = setup({
       link: {
         interceptors: [
@@ -578,13 +556,7 @@ describe(createContractClient, () => {
       },
     });
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 503,
-      body,
-      headers,
-      cause,
-    });
+    expect(isFailure(result) && result.error).toMatchObject({ _tag: "unexpected", cause });
     expect(fetch).not.toHaveBeenCalled();
   });
 

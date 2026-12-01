@@ -51,9 +51,6 @@ export async function mapCallError(parameters: {
       issues: validationError.issues.map((issue) => sanitizeIssue(issue, schema)),
     });
   }
-  if (cause instanceof ORPCError) {
-    return createHttpError({ ...call, cause });
-  }
   const httpError = findDownstreamHttpError(cause);
   const reason = toTransportReason(httpError?.cause ?? cause);
   if (reason !== undefined && (httpError === undefined || reason !== "network")) {
@@ -71,29 +68,6 @@ export async function mapCallError(parameters: {
     return await validateHttpError({ ...parameters, httpError });
   }
   return new ContractClientUnexpectedError(call);
-}
-
-function createHttpError(parameters: {
-  procedure: string;
-  cause: ORPCError<string, unknown>;
-}): ContractClientHttpError {
-  const { cause } = parameters;
-  const data: unknown = cause.data;
-  const response =
-    typeof data === "object" &&
-    data !== null &&
-    "body" in data &&
-    "headers" in data &&
-    "status" in data &&
-    data.status === cause.status
-      ? data
-      : undefined;
-  return new ContractClientHttpError({
-    ...parameters,
-    downstreamStatus: cause.status,
-    body: response === undefined ? data : response.body,
-    headers: response === undefined ? undefined : response.headers,
-  });
 }
 
 function toTransportReason(cause: unknown): ContractClientTransportError["reason"] | undefined {
