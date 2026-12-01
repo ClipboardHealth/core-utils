@@ -1,4 +1,4 @@
-import { type apiErrors } from "@clipboard-health/contract-core";
+import { type apiErrors, type CustomErrorBodySchema } from "@clipboard-health/contract-core";
 import { failure, isNil, type ServiceResult, success } from "@clipboard-health/util-ts";
 import { createORPCClient, type Client, type ClientContext } from "@orpc/client";
 import {
@@ -13,6 +13,7 @@ import {
 } from "@orpc/contract";
 import { RequestValidationPlugin, ResponseValidationPlugin } from "@orpc/contract/plugins";
 import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
+import { type z } from "zod";
 
 import { type ContractClientError, ContractClientUnexpectedError } from "./contractClientError";
 import { mapCallError } from "./internal/mapCallError";
@@ -35,7 +36,9 @@ type ApiErrors = InferSchemaOutput<typeof apiErrors>;
 // oRPC infers ORPCError unions; this selects only declarations with a data schema.
 type InferDeclaredErrorData<TErrorMap extends ErrorMap> = {
   [K in keyof TErrorMap]: TErrorMap[K] extends { data: infer TSchema extends AnySchema }
-    ? InferSchemaOutput<TSchema>
+    ? TSchema extends CustomErrorBodySchema<infer TBodySchema>
+      ? z.output<TBodySchema>
+      : InferSchemaOutput<TSchema>
     : never;
 }[keyof TErrorMap];
 

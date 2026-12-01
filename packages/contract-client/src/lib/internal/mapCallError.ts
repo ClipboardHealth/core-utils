@@ -1,4 +1,4 @@
-import { apiErrors } from "@clipboard-health/contract-core";
+import { apiErrors, getCustomErrorBodySchema } from "@clipboard-health/contract-core";
 import { isDefined, isNil } from "@clipboard-health/util-ts";
 import { fallbackORPCErrorStatus, ORPCError } from "@orpc/client";
 import { type ErrorMap, type Route, ValidationError } from "@orpc/contract";
@@ -113,7 +113,8 @@ async function validateHttpError(
   const schemas = declaredSchemas.length === 0 ? [apiErrors] : declaredSchemas;
   // A schema that throws counts as not matching, so one bad refinement can't reject the call.
   const results = await Promise.allSettled(
-    schemas.map(async (schema) => {
+    schemas.map(async (declaredSchema) => {
+      const schema = getCustomErrorBodySchema({ schema: declaredSchema }) ?? declaredSchema;
       const result = await schema["~standard"].validate(httpError.body);
       return { result, schema };
     }),

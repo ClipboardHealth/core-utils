@@ -1,4 +1,4 @@
-import { apiErrors } from "@clipboard-health/contract-core";
+import { apiErrors, type CustomErrorResponse, customError } from "@clipboard-health/contract-core";
 import {
   isFailure,
   matchServiceResult,
@@ -88,6 +88,19 @@ function setupDeclaredError() {
     { url: "https://example.com", logger, metrics },
   );
   return { client, fetch, logger, metrics };
+}
+
+function setupCustomError() {
+  const { fetch, logger, metrics } = setup();
+  const bodySchema = apiErrors.extend({ message: z.string() });
+  const client = createContractClient(
+    CONTRACT.workers.get.errors({
+      NOT_FOUND: { data: apiErrors },
+      UNPROCESSABLE_CONTENT: customError({ status: 422, body: bodySchema }),
+    }),
+    { url: "https://example.com", logger, metrics },
+  );
+  return { client, fetch, logger, metrics, bodySchema };
 }
 
 describe(createContractClient, () => {
@@ -804,6 +817,103 @@ describe(createContractClient, () => {
     });
     expect(logger.error).not.toHaveBeenCalled();
     expect(metrics.increment).not.toHaveBeenCalled();
+  });
+
+  it("validates a custom error's bare body and infers its output alongside apiErrors", async () => {
+    const { client, fetch, logger, metrics, bodySchema } = setupCustomError();
+    fetch.mockResolvedValue(
+      Response.json(
+        { message: "Payout settings cannot be updated", errors: [], extra: "stripped" },
+        { status: 422, headers: { "retry-after": "30" } },
+      ),
+    );
+    const result = await client(INPUT);
+    if (!isFailure(result) || result.error._tag !== "http") {
+      throw new Error("Expected HTTP failure");
+    }
+    expectTypeOf(result.error.body).toEqualTypeOf<
+      z.output<typeof bodySchema> | z.output<typeof apiErrors> | undefined
+    >();
+    expectTypeOf<Extract<typeof result.error.body, CustomErrorResponse>>().toBeNever();
+    expect(result.error).toMatchObject({
+      downstreamStatus: 422,
+      status: 422,
+      headers: { "retry-after": "30" },
+    });
+    expect(result.error.body).toEqual({
+      message: "Payout settings cannot be updated",
+      errors: [],
+    });
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(metrics.increment).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "an invalid custom body",
+      body: { message: 123, errors: [] },
+      issues: [{ path: "message", code: "invalid_type" }],
+    },
+    {
+      name: "a handler envelope instead of the bare body",
+      body: { body: { message: "Payout settings cannot be updated", errors: [] } },
+      issues: [
+        { path: "errors", code: "invalid_type" },
+        { path: "message", code: "invalid_type" },
+      ],
+    },
+  ])("rejects $name with sanitized custom body issues", async ({ body, issues }) => {
+    const { client, fetch, logger, metrics } = setupCustomError();
+    fetch.mockResolvedValue(Response.json(body, { status: 422 }));
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "responseValidation",
+      validationIssues: issues,
+    });
+    const tags = { method: "GET", path: "/workers/{workerId}", procedure: "" };
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+      { ...tags, logContext: "ContractClient", issues, status: 422 },
+    );
+    expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
+      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+      1,
+      tags,
+    );
+  });
+
+  it("validates a regular 404 beside a custom 422 declaration", async () => {
+    const { client, fetch, logger, metrics } = setupCustomError();
+    fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 404,
+      body: ERROR_BODY,
+    });
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(metrics.increment).not.toHaveBeenCalled();
+  });
+
+  it("returns and infers a custom body schema's transformed output", async () => {
+    const { fetch, logger } = setup();
+    const bodySchema = apiErrors.extend({ message: z.string().transform((value) => value.length) });
+    const client = createContractClient(
+      CONTRACT.workers.get.errors({
+        UNPROCESSABLE_CONTENT: customError({ status: 422, body: bodySchema }),
+      }),
+      { url: "https://example.com", logger },
+    );
+    fetch.mockResolvedValue(Response.json({ message: "invalid", errors: [] }, { status: 422 }));
+    const result = await client(INPUT);
+    if (!isFailure(result) || result.error._tag !== "http") {
+      throw new Error("Expected HTTP failure");
+    }
+    expectTypeOf(result.error.body).toEqualTypeOf<
+      z.output<typeof bodySchema> | z.output<typeof apiErrors> | undefined
+    >();
+    expectTypeOf<z.output<typeof bodySchema>["message"]>().toBeNumber();
+    expect(result.error.body).toEqual({ message: 7, errors: [] });
   });
 
   it("infers the union of declared error schema outputs for each nested procedure", async () => {
