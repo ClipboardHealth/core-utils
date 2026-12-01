@@ -67,8 +67,9 @@ export function createContractClient<
           return success(output);
         } catch (cause) {
           return failure(
-            mapCallError({
+            await mapCallError({
               cause,
+              errorMap: router["~orpc"].errorMap,
               options,
               procedure: path.join("."),
               route: router["~orpc"].route,

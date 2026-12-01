@@ -1,9 +1,5 @@
-import { type ClientContext, isORPCErrorJson, ORPCError } from "@orpc/client";
-import {
-  getMalformedResponseErrorCode,
-  type StandardLinkClientInterceptorOptions,
-} from "@orpc/client/standard";
-import { fillORPCErrorJsonStatus } from "@orpc/openapi-client/standard";
+import { type ClientContext } from "@orpc/client";
+import { type StandardLinkClientInterceptorOptions } from "@orpc/client/standard";
 import { type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
 
 type ClientInterceptor<TContext extends ClientContext> = NonNullable<
@@ -15,14 +11,12 @@ export class DownstreamHttpError extends Error {
   public readonly status: number;
   public readonly headers: LazyResponse["headers"];
   public readonly body: unknown;
-  public readonly bodySource: "errorData" | "responseBody";
   /** Set only when reading the body failed, the one case oRPC wraps in its parse error. */
   public readonly fromBodyRead: boolean;
 
   public constructor(parameters: {
     response: Pick<LazyResponse, "status" | "headers">;
     body: unknown;
-    bodySource?: "errorData" | "responseBody";
     fromBodyRead?: boolean;
     cause?: unknown;
   }) {
@@ -30,29 +24,13 @@ export class DownstreamHttpError extends Error {
     this.status = parameters.response.status;
     this.headers = parameters.response.headers;
     this.body = parameters.body;
-    this.bodySource = parameters.bodySource ?? "responseBody";
     this.fromBodyRead = parameters.fromBodyRead ?? false;
   }
 }
 
 /** Receives the body after oRPC has read and deserialized it. */
-export function decodeHttpError(
-  deserialized: unknown,
-  response: LazyResponse,
-): ORPCError<string, unknown> {
-  const errorJson = fillORPCErrorJsonStatus(deserialized, response.status);
-  if (isORPCErrorJson(errorJson)) {
-    return new ORPCError(errorJson.code, {
-      ...errorJson,
-      status: response.status,
-      cause: new DownstreamHttpError({ response, body: deserialized, bodySource: "errorData" }),
-    });
-  }
-  return new ORPCError(getMalformedResponseErrorCode(response.status), {
-    status: response.status,
-    data: { ...response, body: deserialized },
-    cause: new DownstreamHttpError({ response, body: deserialized }),
-  });
+export function decodeHttpError(deserialized: unknown, response: LazyResponse): never {
+  throw new DownstreamHttpError({ response, body: deserialized });
 }
 
 /** Preserves redirects and body read failures that do not reach the codec's error decoder. */
@@ -62,9 +40,6 @@ export async function preserveHttpError<TContext extends ClientContext>(
   },
 ): Promise<LazyResponse> {
   const response = await options.next();
-  if (response.status >= 200 && response.status < 300) {
-    return response;
-  }
   if (response.status >= 300 && response.status < 400) {
     throw new DownstreamHttpError({ response, body: undefined });
   }

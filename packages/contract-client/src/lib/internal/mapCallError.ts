@@ -1,8 +1,10 @@
-import { ORPCError } from "@orpc/client";
-import { type Route, ValidationError } from "@orpc/contract";
+import { apiErrors } from "@clipboard-health/contract-core";
+import { fallbackORPCErrorStatus, ORPCError } from "@orpc/client";
+import { type ErrorMap, type Route, ValidationError } from "@orpc/contract";
 
 import {
   type ContractClientError,
+  type ContractValidationIssue,
   ContractClientHttpError,
   ContractClientRequestValidationError,
   ContractClientResponseValidationError,
@@ -16,7 +18,7 @@ import {
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
 } from "../telemetry";
 
-import { DownstreamHttpError, findDownstreamHttpError } from "./preserveHttpError";
+import { findDownstreamHttpError, type DownstreamHttpError } from "./preserveHttpError";
 import { sanitizeIssue } from "./sanitizeIssue";
 
 interface ErrorOptions {
@@ -24,14 +26,15 @@ interface ErrorOptions {
   metrics?: { increment(name: string, value: number, tags?: Record<string, string>): void };
 }
 
-export function mapCallError(parameters: {
+export async function mapCallError(parameters: {
   cause: unknown;
+  errorMap: ErrorMap;
   options: ErrorOptions;
   procedure: string;
   route: Route;
   inputSchema: unknown;
   outputSchema: unknown;
-}): ContractClientError {
+}): Promise<ContractClientError> {
   const { cause, procedure } = parameters;
   const call = { procedure, cause };
   const requestValidation =
@@ -40,23 +43,32 @@ export function mapCallError(parameters: {
     cause.cause instanceof ValidationError;
   const validationError = requestValidation ? cause.cause : cause;
   if (validationError instanceof ValidationError) {
-    return createValidationError({ ...parameters, validationError, requestValidation });
-  }
-  const httpError = findDownstreamHttpError(cause);
-  if (httpError !== undefined) {
-    return new ContractClientHttpError({
-      ...call,
-      downstreamStatus: httpError.status,
-      headers: httpError.headers,
-      body: httpError.body,
+    const schema = requestValidation ? parameters.inputSchema : parameters.outputSchema;
+    return createValidationError({
+      ...parameters,
+      requestValidation,
+      cause,
+      issues: validationError.issues.map((issue) => sanitizeIssue(issue, schema)),
     });
   }
   if (cause instanceof ORPCError) {
     return createHttpError({ ...call, cause });
   }
-  const reason = toTransportReason(cause);
-  if (reason !== undefined) {
+  const httpError = findDownstreamHttpError(cause);
+  const reason = toTransportReason(httpError?.cause ?? cause);
+  if (reason !== undefined && (httpError === undefined || reason !== "network")) {
     return new ContractClientTransportError({ ...call, reason });
+  }
+  if (httpError !== undefined) {
+    if (httpError.status >= 300 && httpError.status < 400) {
+      return new ContractClientHttpError({
+        ...call,
+        downstreamStatus: httpError.status,
+        headers: httpError.headers,
+        body: undefined,
+      });
+    }
+    return await validateHttpError({ ...parameters, httpError });
   }
   return new ContractClientUnexpectedError(call);
 }
@@ -67,15 +79,6 @@ function createHttpError(parameters: {
 }): ContractClientHttpError {
   const { cause } = parameters;
   const data: unknown = cause.data;
-  // A caller can rethrow another ORPCError with this cause; trust it only for the response it describes.
-  if (cause.cause instanceof DownstreamHttpError && cause.cause.status === cause.status) {
-    return new ContractClientHttpError({
-      ...parameters,
-      downstreamStatus: cause.status,
-      headers: cause.cause.headers,
-      body: cause.cause.bodySource === "errorData" ? data : cause.cause.body,
-    });
-  }
   const response =
     typeof data === "object" &&
     data !== null &&
@@ -115,20 +118,64 @@ function toTransportReason(cause: unknown): ContractClientTransportError["reason
   return undefined;
 }
 
+async function validateHttpError(
+  parameters: Parameters<typeof mapCallError>[0] & { httpError: DownstreamHttpError },
+): Promise<ContractClientError> {
+  const { httpError, errorMap, procedure, cause } = parameters;
+  if (httpError.fromBodyRead) {
+    return createValidationError({
+      ...parameters,
+      status: httpError.status,
+      requestValidation: false,
+      issues: [{ path: "", code: "unparseable_body" }],
+    });
+  }
+  const declaredSchemas = Object.entries(errorMap)
+    .filter(([code, config]) =>
+      config === undefined
+        ? false
+        : fallbackORPCErrorStatus(code, config.status) === httpError.status,
+    )
+    .map(([, config]) => config?.data ?? apiErrors);
+  const schemas = declaredSchemas.length === 0 ? [apiErrors] : declaredSchemas;
+  const results = await Promise.all(
+    schemas.map(async (schema) => {
+      const result = await schema["~standard"].validate(httpError.body);
+      return { result, schema };
+    }),
+  );
+  const issues: ContractValidationIssue[] = [];
+  for (const { result, schema } of results) {
+    if (result.issues === undefined) {
+      return new ContractClientHttpError({
+        procedure,
+        cause,
+        downstreamStatus: httpError.status,
+        headers: httpError.headers,
+        body: result.value,
+      });
+    }
+    issues.push(...result.issues.map((issue) => sanitizeIssue(issue, schema)));
+  }
+  return createValidationError({
+    ...parameters,
+    status: httpError.status,
+    requestValidation: false,
+    issues,
+  });
+}
+
 function createValidationError(parameters: {
   cause: unknown;
   options: ErrorOptions;
   procedure: string;
   route: Route;
-  inputSchema: unknown;
-  outputSchema: unknown;
-  validationError: ValidationError;
+  status?: number | undefined;
+  issues: ContractValidationIssue[];
   requestValidation: boolean;
 }): ContractClientRequestValidationError | ContractClientResponseValidationError {
-  const { cause, options, procedure, route, validationError, requestValidation } = parameters;
+  const { cause, options, procedure, route, issues, requestValidation, status } = parameters;
   const call = { procedure, cause };
-  const schema = requestValidation ? parameters.inputSchema : parameters.outputSchema;
-  const issues = validationError.issues.map((issue) => sanitizeIssue(issue, schema));
   const tags = {
     procedure,
     ...(route.method === undefined ? {} : { method: route.method }),
@@ -143,7 +190,12 @@ function createValidationError(parameters: {
       requestValidation
         ? ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_LOG_MESSAGE
         : ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
-      { ...tags, logContext: "ContractClient", issues },
+      {
+        ...tags,
+        logContext: "ContractClient",
+        issues,
+        ...(requestValidation || status === undefined ? {} : { status }),
+      },
     );
   } catch {
     // The validation error remains available to the caller when its logger fails.

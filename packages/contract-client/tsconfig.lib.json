@@ -13,6 +13,9 @@
   "exclude": ["vitest.config.ts", "src/**/*.test.ts"],
   "references": [
     {
+      "path": "../contract-core/tsconfig.lib.json"
+    },
+    {
       "path": "../util-ts/tsconfig.lib.json"
     }
   ]

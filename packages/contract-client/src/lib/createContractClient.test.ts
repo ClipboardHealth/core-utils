@@ -1,3 +1,4 @@
+import { apiErrors } from "@clipboard-health/contract-core";
 import {
   isFailure,
   matchServiceResult,
@@ -50,6 +51,9 @@ const CONTRACT = {
 };
 const INPUT = { params: { workerId: "worker-123" }, query: { limit: 2 } };
 const BODY = { name: "Test Worker", createdAt: "2026-01-02T03:04:05.000Z" };
+const ERROR_BODY = {
+  errors: [{ id: "error-123", code: "downstream", status: "404", detail: "private response" }],
+};
 const TAGS = {
   procedure: "workers.get",
   method: "GET",
@@ -144,7 +148,7 @@ describe(createContractClient, () => {
     "returns HTTP %i with service code %s and no telemetry",
     async (status, code, serviceStatus) => {
       const { client, fetch, logger, metrics } = setup();
-      const body = { errors: [{ detail: "private response", code: "downstream" }] };
+      const body = ERROR_BODY;
       fetch.mockResolvedValue(Response.json(body, { status, headers: { "retry-after": "10" } }));
       const result = await client.workers.get(INPUT);
       expect(isFailure(result)).toBe(true);
@@ -167,45 +171,69 @@ describe(createContractClient, () => {
     },
   );
 
-  it.each([503, 429])("preserves HTTP %i when JSON cannot be decoded", async (status) => {
-    const { client, fetch, logger, metrics } = setup();
-    fetch.mockResolvedValue(
-      new Response("<html>Service unavailable</html>", {
-        status,
-        headers: { "content-type": "application/json", "retry-after": "10" },
-      }),
-    );
-    const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: status,
-      body: undefined,
-      headers: { "content-type": "application/json", "retry-after": "10" },
-    });
-    expect(logger.error).not.toHaveBeenCalled();
-    expect(metrics.increment).not.toHaveBeenCalled();
-  });
+  it.each([503, 429])(
+    "returns response validation for HTTP %i when JSON cannot be decoded",
+    async (status) => {
+      const { client, fetch, logger, metrics } = setup();
+      fetch.mockResolvedValue(
+        new Response("<html>Service unavailable</html>", {
+          status,
+          headers: { "content-type": "application/json", "retry-after": "10" },
+        }),
+      );
+      const result = await client.workers.get(INPUT);
+      const issues = [{ path: "", code: "unparseable_body" }];
+      expect(isFailure(result) && result.error).toMatchObject({
+        _tag: "responseValidation",
+        validationIssues: issues,
+      });
+      expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+        ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+        { ...TAGS, logContext: "ContractClient", issues, status },
+      );
+      expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
+        ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+        1,
+        TAGS,
+      );
+    },
+  );
 
-  it("preserves a received status below 200", async () => {
+  it("validates a received status below 200", async () => {
     const { client, fetch } = setup();
     fetch.mockResolvedValue(Response.error());
     const result = await client.workers.get(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 0,
-      headers: {},
-      body: undefined,
+      _tag: "responseValidation",
+      validationIssues: [{ path: "", code: "invalid_type" }],
     });
   });
 
-  it("keeps malformed successful JSON unexpected and does not pre-read success bodies", async () => {
-    const { client, fetch } = setup();
+  it("validates malformed successful JSON without pre-reading success bodies", async () => {
+    const { client, fetch, logger, metrics } = setup();
     const response = new Response("{", { headers: { "content-type": "application/json" } });
     const clone = vi.spyOn(response, "clone");
     const text = vi.spyOn(response, "text");
     fetch.mockResolvedValue(response);
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error._tag).toBe("unexpected");
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "responseValidation",
+      validationIssues: [{ path: "", code: "unparseable_body" }],
+    });
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+      {
+        ...TAGS,
+        logContext: "ContractClient",
+        status: 200,
+        issues: [{ path: "", code: "unparseable_body" }],
+      },
+    );
+    expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
+      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+      1,
+      TAGS,
+    );
     expect(clone).not.toHaveBeenCalled();
     expect(text).toHaveBeenCalledOnce();
   });
@@ -216,12 +244,12 @@ describe(createContractClient, () => {
     >(async ({ next }) => await next());
     const adapterInterceptors = [adapterInterceptor];
     const { client, fetch } = setup({ link: { adapterInterceptors } });
-    fetch.mockResolvedValue(Response.json({ errors: [{ detail: "not found" }] }, { status: 404 }));
+    fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
     const result = await client.workers.get(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 404,
-      body: { errors: [{ detail: "not found" }] },
+      body: ERROR_BODY,
     });
     expect(adapterInterceptor).toHaveBeenCalledOnce();
     expect(adapterInterceptors).toHaveLength(1);
@@ -254,7 +282,7 @@ describe(createContractClient, () => {
       success({ ...BODY, createdAt: new Date(BODY.createdAt) }),
     );
     fetch.mockResolvedValue(
-      Response.json("unavailable", {
+      Response.json(ERROR_BODY, {
         status: 503,
         headers: { "retry-after": "10" },
       }),
@@ -264,8 +292,63 @@ describe(createContractClient, () => {
       _tag: "http",
       downstreamStatus: 503,
       headers: { "retry-after": "10" },
-      body: "unavailable",
+      body: ERROR_BODY,
     });
+  });
+
+  it("keeps validation working when a caller reconstructs link options", async () => {
+    const { client, fetch, logger } = setup({
+      link: {
+        interceptors: [
+          async ({ next, path, input, context }) => await next({ path, input, context }),
+        ],
+      },
+    });
+    fetch.mockResolvedValue(Response.json({}));
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
+    expect(logger.error).toHaveBeenCalledOnce();
+  });
+
+  it("allows a caller plugin to reconstruct options before sending a request", async () => {
+    const { client } = setup({
+      link: {
+        plugins: [
+          {
+            order: 1_200_001,
+            init: (options) => {
+              options.interceptors ??= [];
+              options.interceptors.push(
+                async ({ next, context, path, input }) => await next({ context, path, input }),
+              );
+            },
+          },
+        ],
+      },
+    });
+    expect(await client.workers.get(INPUT)).toEqual(
+      success({ ...BODY, createdAt: new Date(BODY.createdAt) }),
+    );
+  });
+
+  it("omits HTTP status when a caller plugin supplies output without an HTTP response", async () => {
+    const { client, fetch, logger } = setup({
+      link: {
+        plugins: [
+          {
+            order: 1_200_001,
+            init: (options) => {
+              options.interceptors ??= [];
+              options.interceptors.push(async () => ({}));
+            },
+          },
+        ],
+      },
+    });
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(logger.error.mock.calls[0]?.[1]).not.toHaveProperty("status");
   });
 
   it("preserves class context identity and prototype getters in caller adapter interceptors", async () => {
@@ -392,13 +475,13 @@ describe(createContractClient, () => {
             try {
               return await next();
             } catch (cause) {
-              if (!(cause instanceof ORPCError)) {
+              if (!(cause instanceof DownstreamHttpError)) {
                 throw cause;
               }
               throw new ORPCError("CONFLICT", {
                 status: 409,
                 data: "replaced",
-                cause: cause.cause,
+                cause,
               });
             }
           },
@@ -497,21 +580,18 @@ describe(createContractClient, () => {
       name: "an empty JSON body",
       body: "",
       headers: { "content-type": "application/json" },
-      expected: undefined,
     },
     {
       name: "a JSON body without content type",
       body: '{"error":true}',
       headers: {},
-      expected: { error: true },
     },
     {
       name: "a plain text body",
       body: "unavailable",
       headers: { "content-type": "text/plain" },
-      expected: "unavailable",
     },
-  ])("preserves $name on HTTP errors", async ({ body, headers, expected }) => {
+  ])("validates $name on HTTP errors", async ({ body, headers }) => {
     const { client, fetch } = setup();
     const response = new Response(body, { status: 503, headers });
     if (!("content-type" in headers)) {
@@ -521,16 +601,12 @@ describe(createContractClient, () => {
     const clone = vi.spyOn(response, "clone");
     fetch.mockResolvedValue(response);
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 503,
-      body: expected,
-    });
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
     expect(text).toHaveBeenCalledOnce();
     expect(clone).not.toHaveBeenCalled();
   });
 
-  it("preserves file responses without interpreting their JSON content type", async () => {
+  it("validates file responses without interpreting their JSON content type", async () => {
     const { client, fetch } = setup();
     fetch.mockResolvedValue(
       new Response("not JSON", {
@@ -542,11 +618,7 @@ describe(createContractClient, () => {
       }),
     );
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 503,
-      body: expect.any(File),
-    });
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
   });
 
   it("reads and deserializes multipart error bodies once", async () => {
@@ -559,17 +631,13 @@ describe(createContractClient, () => {
     const clone = vi.spyOn(response, "clone");
     fetch.mockResolvedValue(response);
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 503,
-      body: { error: "unavailable" },
-    });
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
     expect(formData).toHaveBeenCalledOnce();
     expect(deserialize).toHaveBeenCalledOnce();
     expect(clone).not.toHaveBeenCalled();
   });
 
-  it("keeps the status when a multipart HTTP error body is malformed", async () => {
+  it("validates malformed multipart HTTP error bodies", async () => {
     const { client, fetch } = setup();
     fetch.mockResolvedValue(
       new Response("invalid multipart", {
@@ -578,11 +646,7 @@ describe(createContractClient, () => {
       }),
     );
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 503,
-      body: undefined,
-    });
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
   });
 
   it.each([
@@ -591,7 +655,7 @@ describe(createContractClient, () => {
     { "content-type": "text/plain" },
     { "content-type": "application/octet-stream" },
     { "content-type": "application/json", "content-disposition": "attachment; filename=error" },
-  ])("keeps the status when an HTTP error body with %o is unreadable", async (headers) => {
+  ])("validates unreadable HTTP error bodies with %o", async (headers) => {
     const { client, fetch } = setup();
     const stream = new ReadableStream({
       start: (controller) => {
@@ -600,12 +664,34 @@ describe(createContractClient, () => {
     });
     fetch.mockResolvedValue(new Response(stream, { status: 503, headers }));
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 503,
-      body: undefined,
-      headers,
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
+  });
+
+  it.each([200, 503])("validates a non-abort stream read error on HTTP %i", async (status) => {
+    const { client, fetch, logger, metrics } = setup();
+    const stream = new ReadableStream({
+      start: (controller) => {
+        controller.error(new TypeError("fetch failed"));
+      },
     });
+    fetch.mockResolvedValue(
+      new Response(stream, { status, headers: { "content-type": "application/json" } }),
+    );
+    const result = await client.workers.get(INPUT);
+    const issues = [{ path: "", code: "unparseable_body" }];
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "responseValidation",
+      validationIssues: issues,
+    });
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+      { ...TAGS, logContext: "ContractClient", issues, status },
+    );
+    expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
+      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+      1,
+      TAGS,
+    );
   });
 
   it.each(["application/json", "multipart/form-data", "text/plain"])(
@@ -618,17 +704,14 @@ describe(createContractClient, () => {
       const formData = vi.spyOn(response, "formData");
       fetch.mockResolvedValue(response);
       const result = await client.workers.get(INPUT);
-      expect(isFailure(result) && result.error).toMatchObject({
-        _tag: "http",
-        downstreamStatus: 503,
-      });
+      expect(isFailure(result) && result.error._tag).toBe("responseValidation");
       expect(clone).not.toHaveBeenCalled();
       expect(text).toHaveBeenCalledTimes(contentType === "multipart/form-data" ? 0 : 1);
       expect(formData).toHaveBeenCalledTimes(contentType === "multipart/form-data" ? 1 : 0);
     },
   );
 
-  it("returns an event iterator without calling text or formData on an HTTP error", async () => {
+  it("validates event iterators without calling text or formData on an HTTP error", async () => {
     const { client, fetch } = setup();
     const response = new Response("event: message\ndata: 1\n\n", {
       status: 503,
@@ -639,179 +722,219 @@ describe(createContractClient, () => {
     const formData = vi.spyOn(response, "formData");
     fetch.mockResolvedValue(response);
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 503,
-      body: { next: expect.any(Function), [Symbol.asyncIterator]: expect.any(Function) },
-    });
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
     expect(clone).not.toHaveBeenCalled();
     expect(text).not.toHaveBeenCalled();
     expect(formData).not.toHaveBeenCalled();
   });
 
-  it.each([
-    {
-      name: "matching",
-      data: { at: "2026-01-02T03:04:05.000Z" },
-      defined: false,
-      expectedDefined: true,
-      expectedBody: { at: new Date("2026-01-02T03:04:05.000Z") },
-    },
-    {
-      name: "non-matching",
-      data: { at: "not-a-date" },
-      defined: true,
-      expectedDefined: false,
-      expectedBody: { at: "not-a-date" },
-    },
-  ])(
-    "preserves the HTTP marker when validation rebuilds a $name declared error",
-    async ({ data, defined, expectedDefined, expectedBody }) => {
-      const { client, fetch, logger, metrics } = setupDeclaredError();
-      const deserialize = vi.spyOn(StandardOpenAPISerializer.prototype, "deserialize");
-      const body = { defined, code: "NOT_FOUND", status: 404, message: "Not found", data };
-      const response = Response.json(body, {
+  it("parses the decoded body against a declared error schema once", async () => {
+    const { client, fetch, logger, metrics } = setupDeclaredError();
+    const deserialize = vi.spyOn(StandardOpenAPISerializer.prototype, "deserialize");
+    const response = Response.json(
+      { at: "2026-01-02T03:04:05.000Z" },
+      {
         status: 404,
         headers: { "x-request-id": "request-123" },
+      },
+    );
+    const text = vi.spyOn(response, "text");
+    fetch.mockResolvedValue(response);
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 404,
+      body: { at: new Date("2026-01-02T03:04:05.000Z") },
+      headers: { "x-request-id": "request-123" },
+      cause: expect.any(DownstreamHttpError),
+    });
+    expect(text).toHaveBeenCalledOnce();
+    expect(deserialize).toHaveBeenCalledOnce();
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(metrics.increment).not.toHaveBeenCalled();
+  });
+
+  it("validates JSON:API bodies on a procedure that declares NOT_FOUND", async () => {
+    const { fetch, logger, metrics } = setup();
+    const client = createContractClient(
+      CONTRACT.workers.get.errors({
+        NOT_FOUND: { data: apiErrors },
+      }),
+      { url: "https://example.com", logger, metrics },
+    );
+    fetch.mockResolvedValue(
+      Response.json(ERROR_BODY, {
+        status: 404,
+        headers: { "x-request-id": "request-123" },
+      }),
+    );
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 404,
+      body: ERROR_BODY,
+      headers: { "x-request-id": "request-123" },
+    });
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(metrics.increment).not.toHaveBeenCalled();
+  });
+
+  it("returns sanitized response validation with status for an invalid JSON:API body", async () => {
+    const { client, fetch, logger, metrics } = setup();
+    fetch.mockResolvedValue(Response.json({ message: "private value" }, { status: 404 }));
+    const result = await client.workers.get(INPUT);
+    const issues = [{ path: "errors", code: "invalid_type" }];
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "responseValidation",
+      validationIssues: issues,
+    });
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+      { ...TAGS, logContext: "ContractClient", issues, status: 404 },
+    );
+    expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
+      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+      1,
+      TAGS,
+    );
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain("private value");
+  });
+
+  it("rejects invalid declared error data and sanitizes dynamic keys against its schema", async () => {
+    const { fetch, logger, metrics } = setup();
+    const client = createContractClient(
+      CONTRACT.workers.get.errors({
+        NOT_FOUND: { data: z.object({ records: z.record(z.number()) }) },
+      }),
+      { url: "https://example.com", logger, metrics },
+    );
+    fetch.mockResolvedValue(
+      Response.json({ records: { "private@example.com": "secret" } }, { status: 404 }),
+    );
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "responseValidation",
+      validationIssues: [{ path: "records.*", code: "invalid_type" }],
+    });
+    expect(JSON.stringify(logger.error.mock.calls)).not.toMatch(/private@example.com|secret/);
+  });
+
+  it("uses any matching declared schema when several codes share a status", async () => {
+    const { fetch, logger } = setup();
+    const client = createContractClient(
+      CONTRACT.workers.get.errors({
+        FIRST: { status: 409, data: z.object({ first: z.string() }) },
+        SECOND: { status: 409, data: z.object({ second: z.coerce.date() }) },
+      }),
+      { url: "https://example.com", logger },
+    );
+    fetch.mockResolvedValue(Response.json({ second: "2026-01-02" }, { status: 409 }));
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 409,
+      body: { second: new Date("2026-01-02") },
+    });
+  });
+
+  it.each([{}, { NOT_FOUND: { status: 404 } }])(
+    "falls back to apiErrors when declared data is absent: %o",
+    async (errorMap) => {
+      const { fetch, logger } = setup();
+      const client = createContractClient(CONTRACT.workers.get.errors(errorMap), {
+        url: "https://example.com",
+        logger,
       });
-      const text = vi.spyOn(response, "text");
-      fetch.mockResolvedValue(response);
+      fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
       const result = await client(INPUT);
       expect(isFailure(result) && result.error).toMatchObject({
         _tag: "http",
         downstreamStatus: 404,
-        headers: { "x-request-id": "request-123" },
-        body: expectedBody,
-        cause: {
-          code: "NOT_FOUND",
-          message: "Not found",
-          status: 404,
-          defined: expectedDefined,
-          data: expectedBody,
-          cause: expect.any(DownstreamHttpError),
-        },
+        body: ERROR_BODY,
       });
-      expect(isFailure(result) && result.error.cause).toBeInstanceOf(ORPCError);
-      expect(isFailure(result) && result.error.cause).toMatchObject({
-        cause: {
-          status: 404,
-          headers: { "x-request-id": "request-123" },
-          body,
-        },
-      });
-      expect(text).toHaveBeenCalledOnce();
-      expect(deserialize).toHaveBeenCalledOnce();
-      expect(logger.error).not.toHaveBeenCalled();
-      expect(metrics.increment).not.toHaveBeenCalled();
     },
   );
 
-  it("does not validate a declared 404 error when the real HTTP status is 503", async () => {
+  it("ignores undefined entries in a procedure's error map", async () => {
+    const { fetch, logger } = setup();
+    const contract = CONTRACT.workers.get.errors({});
+    Object.defineProperty(contract["~orpc"].errorMap, "NOT_FOUND", {
+      value: undefined,
+      enumerable: true,
+    });
+    const client = createContractClient(contract, { url: "https://example.com", logger });
+    fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 404,
+      body: ERROR_BODY,
+    });
+  });
+
+  it("ignores error declarations for a different HTTP status", async () => {
     const { client, fetch } = setupDeclaredError();
-    const data = { at: "2026-01-02T03:04:05.000Z" };
     fetch.mockResolvedValue(
-      Response.json(
-        { defined: true, code: "NOT_FOUND", status: 404, message: "Not found", data },
-        { status: 503, headers: { "retry-after": "15" } },
-      ),
+      Response.json(ERROR_BODY, { status: 503, headers: { "retry-after": "15" } }),
     );
     const result = await client(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 503,
+      body: ERROR_BODY,
       headers: { "retry-after": "15" },
-      body: data,
-      cause: {
-        status: 503,
-        defined: false,
-        data,
-        cause: expect.any(DownstreamHttpError),
-      },
     });
   });
 
-  it("keeps a JSON:API body on a procedure that declares NOT_FOUND", async () => {
-    const { client, fetch } = setupDeclaredError();
-    const body = { errors: [{ detail: "not found" }] };
-    fetch.mockResolvedValue(
-      Response.json(body, { status: 404, headers: { "x-request-id": "request-123" } }),
-    );
-    const result = await client(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 404,
-      headers: { "x-request-id": "request-123" },
-      body,
-      cause: {
-        code: "NOT_FOUND",
-        defined: false,
-        cause: expect.any(DownstreamHttpError),
-      },
-    });
-  });
-
-  it("keeps declared oRPC error data as the body when no HTTP envelope exists", async () => {
+  it("rejects an oRPC wire envelope rather than treating its data as the HTTP body", async () => {
     const { client, fetch } = setup();
-    const body = { errors: [{ detail: "not found" }] };
     fetch.mockResolvedValue(
       Response.json(
-        { defined: true, code: "NOT_FOUND", status: 404, message: "Not found", data: body },
+        {
+          defined: true,
+          code: "NOT_FOUND",
+          status: 404,
+          message: "Not found",
+          data: ERROR_BODY,
+        },
         { status: 404 },
       ),
     );
     const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
+  });
+
+  it("awaits asynchronous Standard Schema error validation", async () => {
+    const { fetch, logger } = setup();
+    const client = createContractClient(
+      oc.errors({
+        NOT_FOUND: {
+          data: {
+            "~standard": {
+              version: 1,
+              vendor: "test",
+              validate: async () => ({ value: { parsed: true } }),
+            },
+          },
+        },
+      }),
+      { url: "https://example.com", logger },
+    );
+    fetch.mockResolvedValue(Response.json({ raw: true }, { status: 404 }));
+    const result = await client();
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 404,
-      body,
-      headers: { "content-type": "application/json" },
+      body: { parsed: true },
     });
   });
 
-  it.each([404, 503])("uses HTTP %i over the declared oRPC error status", async (status) => {
+  it("validates an empty 404 body", async () => {
     const { client, fetch } = setup();
-    const data = { status: 404, headers: {}, body: "missing", resource: "worker" };
-    fetch.mockResolvedValue(
-      Response.json(
-        { defined: true, code: "NOT_FOUND", status: 404, message: "Not found", data },
-        { status, headers: { "x-request-id": "request-123" } },
-      ),
-    );
+    fetch.mockResolvedValue(new Response(null, { status: 404 }));
     const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: status,
-      body: data,
-      headers: { "x-request-id": "request-123" },
-      cause: { status },
-    });
+    expect(isFailure(result) && result.error._tag).toBe("responseValidation");
   });
-
-  it.each([429, undefined])(
-    "keeps Retry-After on declared oRPC errors with status %s",
-    async (status) => {
-      const { client, fetch } = setup();
-      fetch.mockResolvedValue(
-        Response.json(
-          {
-            defined: true,
-            code: "TOO_MANY_REQUESTS",
-            status,
-            message: "Try later",
-            data: { retry: true },
-          },
-          { status: 429, headers: { "Retry-After": "15" } },
-        ),
-      );
-      const result = await client.workers.get(INPUT);
-      expect(isFailure(result) && result.error).toMatchObject({
-        _tag: "http",
-        downstreamStatus: 429,
-        headers: { "retry-after": "15" },
-        body: { retry: true },
-      });
-    },
-  );
 
   it("rejects redirects without reading their schema-valid body and accepts the same body on 200", async () => {
     const { client, fetch, logger, metrics } = setup();
@@ -856,7 +979,7 @@ describe(createContractClient, () => {
     const firstResponse = new Response(
       new ReadableStream({
         start: (controller) => {
-          controller.enqueue(new TextEncoder().encode('"missing"'));
+          controller.enqueue(new TextEncoder().encode(JSON.stringify(ERROR_BODY)));
           finishFirst = () => {
             controller.close();
           };
@@ -867,7 +990,7 @@ describe(createContractClient, () => {
     fetch
       .mockResolvedValueOnce(firstResponse)
       .mockResolvedValueOnce(
-        Response.json("unavailable", { status: 503, headers: { "x-request-id": "second" } }),
+        Response.json(ERROR_BODY, { status: 503, headers: { "x-request-id": "second" } }),
       );
     const first = client.workers.get(INPUT, callOptions);
     const second = await client.workers.get(INPUT, callOptions);
@@ -876,13 +999,13 @@ describe(createContractClient, () => {
     expect(isFailure(firstResult) && firstResult.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 404,
-      body: "missing",
+      body: ERROR_BODY,
       headers: { "x-request-id": "first" },
     });
     expect(isFailure(second) && second.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 503,
-      body: "unavailable",
+      body: ERROR_BODY,
       headers: { "x-request-id": "second" },
     });
     expect(Reflect.ownKeys(context)).toEqual(["token"]);
@@ -1049,11 +1172,13 @@ describe(createContractClient, () => {
   });
 
   it.each([
-    { name: "AbortError", reason: "aborted" },
-    { name: "TimeoutError", reason: "timeout" },
+    { name: "AbortError", reason: "aborted", status: 200, wrapped: false },
+    { name: "TimeoutError", reason: "timeout", status: 200, wrapped: false },
+    { name: "AbortError", reason: "aborted", status: 503, wrapped: true },
+    { name: "TimeoutError", reason: "timeout", status: 503, wrapped: true },
   ])(
-    "returns $reason when a 2xx body read fails mid-stream with $name",
-    async ({ name, reason }) => {
+    "returns $reason when HTTP $status body read fails with $name (wrapped: $wrapped)",
+    async ({ name, reason, status, wrapped }) => {
       const { client, fetch, logger, metrics } = setup();
       const controller = new AbortController();
       const signal = name === "TimeoutError" ? AbortSignal.timeout(10) : controller.signal;
@@ -1061,7 +1186,9 @@ describe(createContractClient, () => {
         start: (streamController) => {
           streamController.enqueue(new TextEncoder().encode('{"name":'));
           signal.addEventListener("abort", () => {
-            streamController.error(signal.reason);
+            streamController.error(
+              wrapped ? new Error("read failed", { cause: signal.reason }) : signal.reason,
+            );
           });
         },
         pull: () => {
@@ -1070,7 +1197,10 @@ describe(createContractClient, () => {
           }
         },
       });
-      const response = new Response(stream, { headers: { "content-type": "application/json" } });
+      const response = new Response(stream, {
+        status,
+        headers: { "content-type": "application/json" },
+      });
       const text = vi.spyOn(response, "text");
       fetch.mockResolvedValue(response);
       const result = await client.workers.get(INPUT, { signal });
@@ -1078,7 +1208,7 @@ describe(createContractClient, () => {
       expect(isFailure(result) && result.error).toMatchObject({
         _tag: "transport",
         reason,
-        cause: { cause: signal.reason },
+        cause: { cause: { cause: wrapped ? { cause: signal.reason } : signal.reason } },
       });
       expect(text).toHaveBeenCalledOnce();
       expect(logger.error).not.toHaveBeenCalled();
