@@ -1,10 +1,6 @@
-import { type ClientContext } from "@orpc/client";
+import { type ClientContext, isORPCErrorJson } from "@orpc/client";
 import { type StandardLinkClientInterceptorOptions } from "@orpc/client/standard";
-import {
-  StandardBracketNotationSerializer,
-  StandardOpenAPIJsonSerializer,
-  StandardOpenAPISerializer,
-} from "@orpc/openapi-client/standard";
+import { fillORPCErrorJsonStatus } from "@orpc/openapi-client/standard";
 import { type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
 
 type ClientInterceptor<TContext extends ClientContext> = NonNullable<
@@ -12,43 +8,69 @@ type ClientInterceptor<TContext extends ClientContext> = NonNullable<
 >[number];
 type LazyResponse = Awaited<ReturnType<ClientInterceptor<ClientContext>>>;
 
-export const CALL_RESPONSE = Symbol("contract-client response");
+export class DownstreamHttpError extends Error {
+  public readonly status: number;
+  public readonly headers: LazyResponse["headers"];
+  public readonly body: unknown;
 
-export interface CallResponseRecord {
-  response?: Pick<LazyResponse, "status" | "headers"> & { body: unknown };
+  public constructor(parameters: {
+    response: Pick<LazyResponse, "status" | "headers">;
+    body: unknown;
+    cause?: unknown;
+  }) {
+    super("Downstream HTTP response failed", { cause: parameters.cause });
+    this.status = parameters.response.status;
+    this.headers = parameters.response.headers;
+    this.body = parameters.body;
+  }
 }
 
-const SERIALIZER = new StandardOpenAPISerializer(
-  new StandardOpenAPIJsonSerializer(),
-  new StandardBracketNotationSerializer({ maxBracketNotationArrayIndex: 4_294_967_294 }),
-);
+/** Receives the body after oRPC has read and deserialized it. */
+export function decodeHttpError(deserialized: unknown, response: LazyResponse): never {
+  const errorJson = fillORPCErrorJsonStatus(deserialized, response.status);
+  throw new DownstreamHttpError({
+    response,
+    body: isORPCErrorJson(errorJson) ? errorJson.data : deserialized,
+  });
+}
 
-/** Records transport facts without consuming a body before the codec requests it. */
+/** Preserves redirects and body read failures that do not reach the codec's error decoder. */
 export async function preserveHttpError<TContext extends ClientContext>(
   options: StandardLinkClientInterceptorOptions<TContext> & {
     next: () => Promise<LazyResponse>;
   },
 ): Promise<LazyResponse> {
   const response = await options.next();
-  // The procedure wrapper attaches this private record to each call's copied context.
-  const record = options.context[CALL_RESPONSE] as CallResponseRecord;
-  const recorded: NonNullable<CallResponseRecord["response"]> = {
-    status: response.status,
-    headers: response.headers,
-    body: undefined,
-  };
-  record.response = recorded;
   if (response.status >= 200 && response.status < 300) {
     return response;
   }
   if (response.status >= 300 && response.status < 400) {
-    throw new Error("Unexpected HTTP redirect response");
+    throw new DownstreamHttpError({ response, body: undefined });
   }
   const { body } = response;
   response.body = async () => {
-    const decoded = await body();
-    recorded.body = SERIALIZER.deserialize(decoded);
-    return decoded;
+    try {
+      return await body();
+    } catch (cause) {
+      throw new DownstreamHttpError({ response, body: undefined, cause });
+    }
   };
   return response;
+}
+
+/** Accepts only the HTTP error itself or oRPC's immediate body parse wrapper. */
+export function findDownstreamHttpError(cause: unknown): DownstreamHttpError | undefined {
+  if (cause instanceof DownstreamHttpError) {
+    return cause;
+  }
+  if (
+    cause instanceof Error &&
+    cause.constructor === Error &&
+    cause.message ===
+      "Cannot parse response body, please check the response body and content-type." &&
+    cause.cause instanceof DownstreamHttpError
+  ) {
+    return cause.cause;
+  }
+  return undefined;
 }

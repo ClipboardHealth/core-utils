@@ -76,7 +76,7 @@ export async function loadWorkerProfiles(parameters: {
 
 ## How it works
 
-Each procedure call gets a private response record on a copy of its context, leaving caller-owned options and context unchanged. The package's client interceptor records the real HTTP status and headers. For error responses it wraps oRPC's lazy body reader, recording the decoded body when oRPC reads it, without cloning or reading the response twice. HTTP errors use these transport facts even when a declared oRPC error contains a different status. Their body is the declared error data for an oRPC error JSON response, otherwise the decoded HTTP body. Received 3xx responses return an HTTP failure without reading their body. Successful 2xx responses continue through oRPC decoding and contract validation.
+The caller's context reaches oRPC with the same object identity, so inherited properties and caller interceptor writes remain visible. The package uses oRPC's error-body decoder hook to attach the real HTTP status, headers and already-deserialized body to an internal error. HTTP errors use these transport facts even when a declared oRPC error contains a different status. Their body is the declared error data for an oRPC error JSON response, otherwise the decoded HTTP body. Received 3xx responses return an HTTP failure without reading their body. A lazy body wrapper preserves HTTP facts when a non-2xx body cannot be read or parsed, without cloning or reading the response twice. Successful 2xx responses continue through oRPC decoding and contract validation. A caller interceptor that replaces an HTTP error with its own error produces an unexpected failure.
 
 ## Errors
 

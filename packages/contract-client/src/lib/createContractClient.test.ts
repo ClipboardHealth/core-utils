@@ -7,6 +7,7 @@ import {
 import { ORPCError } from "@orpc/client";
 import { type ContractRouterClient, oc, ValidationError } from "@orpc/contract";
 import { RequestValidationPlugin, ResponseValidationPlugin } from "@orpc/contract/plugins";
+import { StandardOpenAPISerializer } from "@orpc/openapi-client/standard";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -54,6 +55,7 @@ const TAGS = {
 };
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -146,7 +148,7 @@ describe(createContractClient, () => {
         issues: [{ code }],
       });
       expect(result.error.message).toBe(`[${code}]: workers.get responded with ${status}`);
-      expect(result.error.cause).toBeInstanceOf(ORPCError);
+      expect(result.error.cause).toBeInstanceOf(Error);
       expect(logger.error).not.toHaveBeenCalled();
       expect(metrics.increment).not.toHaveBeenCalled();
     },
@@ -231,6 +233,187 @@ describe(createContractClient, () => {
     expect(isFailure(result) && result.error).toMatchObject({ _tag: "unexpected", cause });
   });
 
+  it("allows caller interceptors to replace context on successful and failed calls", async () => {
+    const { client, fetch } = setup({
+      link: { interceptors: [async (options) => await options.next({ ...options, context: {} })] },
+    });
+    expect(await client.workers.get(INPUT, { context: { original: true } })).toEqual(
+      success({ ...BODY, createdAt: new Date(BODY.createdAt) }),
+    );
+    fetch.mockResolvedValue(
+      Response.json("unavailable", {
+        status: 503,
+        headers: { "retry-after": "10" },
+      }),
+    );
+    const result = await client.workers.get(INPUT, { context: { original: true } });
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 503,
+      headers: { "retry-after": "10" },
+      body: "unavailable",
+    });
+  });
+
+  it("preserves class context identity and prototype getters in caller adapter interceptors", async () => {
+    class CallContext {
+      public get token(): string {
+        return "prototype-token";
+      }
+    }
+    const context = new CallContext();
+    const adapterInterceptor = vi.fn<
+      NonNullable<
+        NonNullable<ContractClientOptions<CallContext>["link"]>["adapterInterceptors"]
+      >[number]
+    >(async ({ context: received, next }) => {
+      expect(received).toBe(context);
+      expect(received.token).toBe("prototype-token");
+      return await next();
+    });
+    const { fetch } = setup();
+    const client = createContractClient<typeof CONTRACT, CallContext>(CONTRACT, {
+      url: "https://example.com",
+      logger: { error: vi.fn() },
+      link: { adapterInterceptors: [adapterInterceptor] },
+    });
+    expect(await client.workers.get(INPUT, { context })).toHaveProperty("value");
+    expect(adapterInterceptor).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps caller adapter interceptor writes on the caller's original context", async () => {
+    const context: { response?: Response } = {};
+    const { fetch } = setup();
+    const response = Response.json(BODY);
+    fetch.mockResolvedValue(response);
+    const client = createContractClient<typeof CONTRACT, typeof context>(CONTRACT, {
+      url: "https://example.com",
+      logger: { error: vi.fn() },
+      link: {
+        adapterInterceptors: [
+          async ({ context: received, next }) => {
+            expect(received).toBe(context);
+            const response = await next();
+            received.response = response;
+            return response;
+          },
+        ],
+      },
+    });
+    expect(await client.workers.get(INPUT, { context })).toHaveProperty("value");
+    expect(context.response).toBe(response);
+  });
+
+  it.each([
+    { body: '"unavailable"', wrap: false },
+    { body: '"unavailable"', wrap: true },
+    { body: "{", wrap: false },
+    { body: "{", wrap: true },
+  ])(
+    "keeps a caller replacement error unexpected for $body (wrap: $wrap)",
+    async ({ body, wrap }) => {
+      let replacement: Error | undefined;
+      const { client, fetch } = setup({
+        link: {
+          interceptors: [
+            async ({ next }) => {
+              try {
+                return await next();
+              } catch (cause) {
+                replacement = wrap
+                  ? new Error("caller interceptor failed", { cause })
+                  : new Error("caller interceptor failed");
+                throw replacement;
+              }
+            },
+          ],
+        },
+      });
+      fetch.mockResolvedValue(
+        new Response(body, { status: 503, headers: { "content-type": "application/json" } }),
+      );
+      const result = await client.workers.get(INPUT);
+      expect(isFailure(result) && result.error).toMatchObject({
+        _tag: "unexpected",
+        cause: replacement,
+      });
+      expect(isFailure(result) && result.error.cause).toBe(replacement);
+    },
+  );
+
+  it("does not traverse an extra caller wrapper even with oRPC's parse error message", async () => {
+    let replacement: Error | undefined;
+    const { client, fetch } = setup({
+      link: {
+        interceptors: [
+          async ({ next }) => {
+            try {
+              return await next();
+            } catch (cause) {
+              replacement = new Error(
+                "Cannot parse response body, please check the response body and content-type.",
+                { cause },
+              );
+              throw replacement;
+            }
+          },
+        ],
+      },
+    });
+    fetch.mockResolvedValue(
+      new Response("{", { status: 503, headers: { "content-type": "application/json" } }),
+    );
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "unexpected",
+      cause: replacement,
+    });
+  });
+
+  it.each([
+    { data: undefined, body: undefined, headers: undefined },
+    { data: null, body: null, headers: undefined },
+    { data: "unavailable", body: "unavailable", headers: undefined },
+    { data: {}, body: {}, headers: undefined },
+    { data: { body: "unavailable" }, body: { body: "unavailable" }, headers: undefined },
+    {
+      data: { body: "unavailable", headers: {} },
+      body: { body: "unavailable", headers: {} },
+      headers: undefined,
+    },
+    {
+      data: { body: "unavailable", headers: {}, status: 404 },
+      body: { body: "unavailable", headers: {}, status: 404 },
+      headers: undefined,
+    },
+    {
+      data: { body: "unavailable", headers: { "retry-after": "10" }, status: 503 },
+      body: "unavailable",
+      headers: { "retry-after": "10" },
+    },
+  ])("retains the plain ORPCError fallback for $data", async ({ data, body, headers }) => {
+    const cause = new ORPCError("SERVICE_UNAVAILABLE", { status: 503, data });
+    const { client, fetch } = setup({
+      link: {
+        interceptors: [
+          async () => {
+            throw cause;
+          },
+        ],
+      },
+    });
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 503,
+      body,
+      headers,
+      cause,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each([
     {
       name: "an empty JSON body",
@@ -288,7 +471,8 @@ describe(createContractClient, () => {
     });
   });
 
-  it("preserves valid multipart error bodies", async () => {
+  it("reads and deserializes multipart error bodies once", async () => {
+    const deserialize = vi.spyOn(StandardOpenAPISerializer.prototype, "deserialize");
     const { client, fetch } = setup();
     const body = new FormData();
     body.set("error", "unavailable");
@@ -303,6 +487,7 @@ describe(createContractClient, () => {
       body: { error: "unavailable" },
     });
     expect(formData).toHaveBeenCalledOnce();
+    expect(deserialize).toHaveBeenCalledOnce();
     expect(clone).not.toHaveBeenCalled();
   });
 
@@ -419,7 +604,7 @@ describe(createContractClient, () => {
       downstreamStatus: status,
       body: data,
       headers: { "x-request-id": "request-123" },
-      cause: { status: 404 },
+      cause: { status },
     });
   });
 
@@ -474,7 +659,7 @@ describe(createContractClient, () => {
     expect(metrics.increment).not.toHaveBeenCalled();
   });
 
-  it("keeps response records separate for concurrent calls sharing frozen options and context", async () => {
+  it("preserves independent HTTP failures for concurrent calls sharing frozen options and context", async () => {
     const context = Object.freeze({ token: "token" });
     const callOptions = Object.freeze({ context });
     const headers = vi.fn(({ context }: { context: { token: string } }) => ({
