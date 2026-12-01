@@ -42,7 +42,12 @@
   },
   "minimumReleaseAge": "7 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "minimumReleaseAgePackageManagerSync": true,
+  "npm": {
+    "minimumReleaseAgePackageManager": "7 days"
+  },
   "npmToken": "{{ secrets.NPM_TOKEN }}",
+  "npmrcMerge": true,
   "packageRules": [
     {
       "description": "Keep internal GitHub Actions and reusable workflows on their branch or version tags so they receive updates without SHA pinning.",
