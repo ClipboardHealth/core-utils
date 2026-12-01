@@ -125,7 +125,6 @@ async function validateHttpError(
       continue;
     }
     const { result, schema } = settled.value;
-    // A literal comparison, not isNil: only it narrows Standard Schema's result union to its value.
     if (result.issues === undefined) {
       return new ContractClientHttpError({
         procedure,
