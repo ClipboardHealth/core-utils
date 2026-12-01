@@ -4,6 +4,8 @@ import { z } from "zod";
 import { sanitizeIssue } from "./sanitizeIssue";
 
 const OBJECT = z.object({ name: z.string() });
+/** What a Zod v3 schema from another module instance (ESM vs CommonJS) carries. */
+const FOREIGN_ZOD = { "~standard": { vendor: "zod" } };
 
 describe(sanitizeIssue, () => {
   it.each([
@@ -58,34 +60,60 @@ describe(sanitizeIssue, () => {
     { schema: OBJECT, path: [123_456], expected: "*" },
     { schema: z.set(OBJECT), path: [3], expected: "*" },
     {
-      schema: { _def: { typeName: "ZodObject" }, shape: { name: z.string() } },
+      schema: { ...FOREIGN_ZOD, _def: { typeName: "ZodObject" }, shape: { name: z.string() } },
       path: ["name"],
       expected: "name",
     },
     {
-      schema: { _def: { typeName: "ZodObject" }, shape: undefined },
-      path: ["name"],
-      expected: "*",
-    },
-    { schema: { _def: { typeName: "ZodObject" }, shape: [] }, path: ["name"], expected: "*" },
-    {
-      schema: { _def: { typeName: "ZodUnion", options: undefined } },
-      path: ["name"],
-      expected: "*",
-    },
-    { schema: { _def: { typeName: "ZodLazy", getter: undefined } }, path: ["name"], expected: "*" },
-    { schema: { _def: { typeName: "ZodTuple", items: undefined } }, path: [0], expected: "*" },
-    {
-      schema: { _def: { type: "object" }, shape: { name: z.string() } },
+      schema: { _def: { typeName: "ZodObject" }, shape: { name: z.string() } },
       path: ["name"],
       expected: "*",
     },
     {
-      schema: { _def: { typeName: "OtherSchema" }, shape: { name: z.string() } },
+      schema: {
+        "~standard": { vendor: "other" },
+        _def: { typeName: "ZodObject" },
+        shape: { name: z.string() },
+      },
       path: ["name"],
       expected: "*",
     },
-    { schema: { _def: undefined }, path: ["name"], expected: "*" },
+    {
+      schema: { ...FOREIGN_ZOD, _def: { typeName: "ZodObject" }, shape: undefined },
+      path: ["name"],
+      expected: "*",
+    },
+    {
+      schema: { ...FOREIGN_ZOD, _def: { typeName: "ZodObject" }, shape: [] },
+      path: ["name"],
+      expected: "*",
+    },
+    {
+      schema: { ...FOREIGN_ZOD, _def: { typeName: "ZodUnion", options: undefined } },
+      path: ["name"],
+      expected: "*",
+    },
+    {
+      schema: { ...FOREIGN_ZOD, _def: { typeName: "ZodLazy", getter: undefined } },
+      path: ["name"],
+      expected: "*",
+    },
+    {
+      schema: { ...FOREIGN_ZOD, _def: { typeName: "ZodTuple", items: undefined } },
+      path: [0],
+      expected: "*",
+    },
+    {
+      schema: { ...FOREIGN_ZOD, _def: { type: "object" }, shape: { name: z.string() } },
+      path: ["name"],
+      expected: "*",
+    },
+    {
+      schema: { ...FOREIGN_ZOD, _def: { typeName: "OtherSchema" }, shape: { name: z.string() } },
+      path: ["name"],
+      expected: "*",
+    },
+    { schema: { ...FOREIGN_ZOD, _def: undefined }, path: ["name"], expected: "*" },
   ])("sanitizes $expected", ({ schema, path, expected }) => {
     expect(sanitizeIssue({ message: "private", path }, schema)).toEqual({ path: expected });
   });
@@ -126,6 +154,24 @@ describe(sanitizeIssue, () => {
       `${"next.".repeat(7)}${Array.from({ length: 20 }, () => "*").join(".")}`,
     );
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("stops visiting union options once the work budget runs out", () => {
+    const visited = new Set<PropertyKey>();
+    const options = new Proxy(
+      Array.from({ length: 5000 }, () => z.object({ name: z.string() })),
+      {
+        get(target, key, receiver) {
+          if (typeof key === "string" && /^\d+$/.test(key)) {
+            visited.add(key);
+          }
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      },
+    );
+    const schema = { ...FOREIGN_ZOD, _def: { typeName: "ZodUnion", options } };
+    expect(sanitizeIssue({ message: "private", path: ["name"] }, schema)).toEqual({ path: "*" });
+    expect(visited.size).toBeLessThan(1100);
   });
 
   it("retains verified keys in rejected set elements while masking their positions", () => {

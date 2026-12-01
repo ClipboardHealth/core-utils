@@ -63,9 +63,17 @@ function expandSchemas(
   }
   seen.add(schema);
   const children = unwrapSchema(schema._def);
-  return children === undefined
-    ? [schema]
-    : children.flatMap((child) => expandSchemas(child, seen, budget));
+  if (children === undefined) {
+    return [schema];
+  }
+  const expanded: TraversableSchema[] = [];
+  for (const child of children) {
+    if (budget.remaining <= 0) {
+      break;
+    }
+    expanded.push(...expandSchemas(child, seen, budget));
+  }
+  return expanded;
 }
 
 function unwrapSchema(definition: Record<string, unknown>): unknown[] | undefined {
@@ -133,9 +141,14 @@ function stepSchema(schema: TraversableSchema, key: PropertyKey): PathStep {
   }
 }
 
+/** Zod v3 from any module instance: its Standard Schema vendor plus a first-party type name. */
 function isZodSchema(schema: unknown): schema is ZodSchema {
   return (
-    isRecord(schema) && isRecord(schema["_def"]) && ZOD_V3_KINDS.has(schema["_def"]["typeName"])
+    isRecord(schema) &&
+    isRecord(schema["~standard"]) &&
+    schema["~standard"]["vendor"] === "zod" &&
+    isRecord(schema["_def"]) &&
+    ZOD_V3_KINDS.has(schema["_def"]["typeName"])
   );
 }
 

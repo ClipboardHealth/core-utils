@@ -1114,6 +1114,29 @@ describe(createContractClient, () => {
     expect(metrics.increment).not.toHaveBeenCalled();
   });
 
+  it("returns a redirect without waiting for body cancellation to settle", async () => {
+    const { client, fetch } = setup();
+    const response = new Response("redirect body", {
+      status: 302,
+      headers: { location: "/login" },
+    });
+    if (response.body === null) {
+      throw new Error("Expected a response body");
+    }
+    const cancel = vi.spyOn(response.body, "cancel").mockReturnValue(
+      new Promise<void>(() => {
+        // Never settles, as when a caller holds a clone of the stream.
+      }),
+    );
+    fetch.mockResolvedValue(response);
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 302,
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("lets a caller adapter see the redirect before cancellation, ignoring cancellation rejection", async () => {
     const response = new Response("redirect body", {
       status: 307,

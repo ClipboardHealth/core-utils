@@ -42,11 +42,8 @@ export async function preserveRedirect<TContext extends ClientContext>(
 ): Promise<Response> {
   const response = await options.next();
   if (response.status >= 300 && response.status < 400) {
-    try {
-      await response.body?.cancel();
-    } catch {
-      // A failed cancellation does not change the received HTTP failure.
-    }
+    // Not awaited: a caller's clone can hold cancellation pending, and its outcome doesn't change the failure.
+    void response.body?.cancel().catch(() => undefined);
     const headers: LazyResponse["headers"] = {};
     response.headers.forEach((value, key) => {
       const previous = headers[key];
