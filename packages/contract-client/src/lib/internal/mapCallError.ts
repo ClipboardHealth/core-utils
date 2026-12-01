@@ -67,7 +67,8 @@ function createHttpError(parameters: {
 }): ContractClientHttpError {
   const { cause } = parameters;
   const data: unknown = cause.data;
-  if (cause.cause instanceof DownstreamHttpError) {
+  // A caller can rethrow another ORPCError with this cause; trust it only for the response it describes.
+  if (cause.cause instanceof DownstreamHttpError && cause.cause.status === cause.status) {
     return new ContractClientHttpError({
       ...parameters,
       downstreamStatus: cause.status,

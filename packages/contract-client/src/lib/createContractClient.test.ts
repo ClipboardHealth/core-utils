@@ -384,6 +384,71 @@ describe(createContractClient, () => {
     });
   });
 
+  it("does not pair a replacement status with a reused response marker", async () => {
+    const { client, fetch } = setup({
+      link: {
+        interceptors: [
+          async ({ next }) => {
+            try {
+              return await next();
+            } catch (cause) {
+              if (!(cause instanceof ORPCError)) {
+                throw cause;
+              }
+              throw new ORPCError("CONFLICT", {
+                status: 409,
+                data: "replaced",
+                cause: cause.cause,
+              });
+            }
+          },
+        ],
+      },
+    });
+    fetch.mockResolvedValue(
+      Response.json(
+        { errors: [{ detail: "unavailable" }] },
+        { status: 503, headers: { "retry-after": "10" } },
+      ),
+    );
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 409,
+      body: "replaced",
+      headers: undefined,
+    });
+  });
+
+  it("does not accept oRPC's parse wrapper around a redirect marker", async () => {
+    let replacement: Error | undefined;
+    const { client, fetch } = setup({
+      link: {
+        interceptors: [
+          async ({ next }) => {
+            try {
+              return await next();
+            } catch (cause) {
+              replacement = new Error(
+                "Cannot parse response body, please check the response body and content-type.",
+                { cause },
+              );
+              throw replacement;
+            }
+          },
+        ],
+      },
+    });
+    fetch.mockResolvedValue(
+      new Response(null, { status: 302, headers: { location: "https://example.com/elsewhere" } }),
+    );
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "unexpected",
+      cause: replacement,
+    });
+  });
+
   it.each([
     { data: undefined, body: undefined, headers: undefined },
     { data: null, body: null, headers: undefined },

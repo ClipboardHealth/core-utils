@@ -16,11 +16,14 @@ export class DownstreamHttpError extends Error {
   public readonly headers: LazyResponse["headers"];
   public readonly body: unknown;
   public readonly bodySource: "errorData" | "responseBody";
+  /** Set only when reading the body failed, the one case oRPC wraps in its parse error. */
+  public readonly fromBodyRead: boolean;
 
   public constructor(parameters: {
     response: Pick<LazyResponse, "status" | "headers">;
     body: unknown;
     bodySource?: "errorData" | "responseBody";
+    fromBodyRead?: boolean;
     cause?: unknown;
   }) {
     super("Downstream HTTP response failed", { cause: parameters.cause });
@@ -28,6 +31,7 @@ export class DownstreamHttpError extends Error {
     this.headers = parameters.response.headers;
     this.body = parameters.body;
     this.bodySource = parameters.bodySource ?? "responseBody";
+    this.fromBodyRead = parameters.fromBodyRead ?? false;
   }
 }
 
@@ -69,13 +73,13 @@ export async function preserveHttpError<TContext extends ClientContext>(
     try {
       return await body();
     } catch (cause) {
-      throw new DownstreamHttpError({ response, body: undefined, cause });
+      throw new DownstreamHttpError({ response, body: undefined, fromBodyRead: true, cause });
     }
   };
   return response;
 }
 
-/** Accepts only the HTTP error itself or oRPC's immediate body parse wrapper. */
+/** Accepts only the HTTP error itself, or oRPC's immediate parse wrapper around a failed body read. */
 export function findDownstreamHttpError(cause: unknown): DownstreamHttpError | undefined {
   if (cause instanceof DownstreamHttpError) {
     return cause;
@@ -85,7 +89,8 @@ export function findDownstreamHttpError(cause: unknown): DownstreamHttpError | u
     cause.constructor === Error &&
     cause.message ===
       "Cannot parse response body, please check the response body and content-type." &&
-    cause.cause instanceof DownstreamHttpError
+    cause.cause instanceof DownstreamHttpError &&
+    cause.cause.fromBodyRead
   ) {
     return cause.cause;
   }
