@@ -1086,7 +1086,11 @@ describe(createContractClient, () => {
     fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
     const result = await client(INPUT);
     expect(isFailure(result) && result.error._tag).toBe("unexpected");
-    expect(isFailure(result) && result.error.cause).toBeInstanceOf(Error);
+    expect(isFailure(result) && result.error.cause).toBeInstanceOf(DownstreamHttpError);
+    expect(isFailure(result) && result.error.cause).toMatchObject({
+      status: 404,
+      body: ERROR_BODY,
+    });
   });
 
   it.each([{}, { NOT_FOUND: { status: 404 } }])(
