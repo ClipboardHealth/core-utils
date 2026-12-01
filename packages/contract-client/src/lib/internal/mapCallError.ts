@@ -1,4 +1,5 @@
 import { apiErrors } from "@clipboard-health/contract-core";
+import { isDefined, isNil } from "@clipboard-health/util-ts";
 import { fallbackORPCErrorStatus, ORPCError } from "@orpc/client";
 import { type ErrorMap, type Route, ValidationError } from "@orpc/contract";
 
@@ -53,10 +54,10 @@ export async function mapCallError(parameters: {
   }
   const httpError = findDownstreamHttpError(cause);
   const reason = toTransportReason(httpError?.cause ?? cause);
-  if (reason !== undefined) {
+  if (isDefined(reason)) {
     return new ContractClientTransportError({ ...call, reason });
   }
-  if (httpError !== undefined) {
+  if (isDefined(httpError)) {
     if (httpError.status >= 300 && httpError.status < 400) {
       return new ContractClientHttpError({
         ...call,
@@ -106,9 +107,7 @@ async function validateHttpError(
   }
   const declaredSchemas = Object.entries(errorMap)
     .filter(([code, config]) =>
-      config === undefined
-        ? false
-        : fallbackORPCErrorStatus(code, config.status) === httpError.status,
+      isNil(config) ? false : fallbackORPCErrorStatus(code, config.status) === httpError.status,
     )
     .map(([, config]) => config?.data ?? apiErrors);
   const schemas = declaredSchemas.length === 0 ? [apiErrors] : declaredSchemas;
@@ -126,6 +125,7 @@ async function validateHttpError(
       continue;
     }
     const { result, schema } = settled.value;
+    // A literal comparison, not isNil: only it narrows Standard Schema's result union to its value.
     if (result.issues === undefined) {
       return new ContractClientHttpError({
         procedure,
@@ -158,8 +158,8 @@ function createValidationError(parameters: {
   const call = { procedure, cause };
   const tags = {
     procedure,
-    ...(route.method === undefined ? {} : { method: route.method }),
-    ...(route.path === undefined ? {} : { path: route.path }),
+    ...(isNil(route.method) ? {} : { method: route.method }),
+    ...(isNil(route.path) ? {} : { path: route.path }),
   };
   const error = requestValidation
     ? new ContractClientRequestValidationError({ ...call, issues })
@@ -174,7 +174,7 @@ function createValidationError(parameters: {
         ...tags,
         logContext: "ContractClient",
         issues,
-        ...(requestValidation || status === undefined ? {} : { status }),
+        ...(requestValidation || isNil(status) ? {} : { status }),
       },
     );
   } catch {

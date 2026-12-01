@@ -1,3 +1,4 @@
+import { isNil } from "@clipboard-health/util-ts";
 import { type ClientContext } from "@orpc/client";
 import { type StandardLinkClientInterceptorOptions } from "@orpc/client/standard";
 import { type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
@@ -47,10 +48,9 @@ export async function preserveRedirect<TContext extends ClientContext>(
     const headers: LazyResponse["headers"] = {};
     response.headers.forEach((value, key) => {
       const previous = headers[key];
-      headers[key] =
-        previous === undefined
-          ? value
-          : [...(Array.isArray(previous) ? previous : [previous]), value];
+      headers[key] = isNil(previous)
+        ? value
+        : [...(Array.isArray(previous) ? previous : [previous]), value];
     });
     throw new DownstreamHttpError({
       response: { status: response.status, headers },

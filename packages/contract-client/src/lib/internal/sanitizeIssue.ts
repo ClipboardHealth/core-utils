@@ -1,3 +1,4 @@
+import { isDefined, isNil } from "@clipboard-health/util-ts";
 import { type SchemaIssue } from "@orpc/contract";
 import { z } from "zod";
 
@@ -63,7 +64,7 @@ function expandSchemas(
   }
   seen.add(schema);
   const children = unwrapSchema(schema._def);
-  if (children === undefined) {
+  if (isNil(children)) {
     return [schema];
   }
   const expanded: TraversableSchema[] = [];
@@ -153,7 +154,7 @@ function isZodSchema(schema: unknown): schema is ZodSchema {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === "object" && isDefined(value) && !Array.isArray(value);
 }
 
 function isSchemaArray(value: unknown): value is unknown[] {

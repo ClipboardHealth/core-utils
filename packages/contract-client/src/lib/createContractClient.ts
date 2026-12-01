@@ -1,5 +1,5 @@
 import { type apiErrors } from "@clipboard-health/contract-core";
-import { failure, type ServiceResult, success } from "@clipboard-health/util-ts";
+import { failure, isNil, type ServiceResult, success } from "@clipboard-health/util-ts";
 import { createORPCClient, type Client, type ClientContext } from "@orpc/client";
 import {
   type AnyContractProcedure,
@@ -69,7 +69,7 @@ export function createContractClient<
 >(contract: TRouter, options: ContractClientOptions<TContext>): ContractClient<TRouter, TContext> {
   const link = new OpenAPILink(contract, {
     url: options.url,
-    ...(options.headers === undefined ? {} : { headers: options.headers }),
+    ...(isNil(options.headers) ? {} : { headers: options.headers }),
     ...options.link,
     plugins: [
       ...(options.validateRequest === false
@@ -78,9 +78,7 @@ export function createContractClient<
       new ResponseValidationPlugin<TContext>(contract),
       ...(options.link?.plugins ?? []),
     ],
-    ...(options.link?.interceptors === undefined
-      ? {}
-      : { interceptors: [...options.link.interceptors] }),
+    ...(isNil(options.link?.interceptors) ? {} : { interceptors: [...options.link.interceptors] }),
     adapterInterceptors: [preserveRedirect, ...(options.link?.adapterInterceptors ?? [])],
     clientInterceptors: [preserveHttpError],
     customErrorResponseBodyDecoder: decodeHttpError,
@@ -114,7 +112,7 @@ export function createContractClient<
       };
     }
 
-    if (typeof router !== "object" || router === null) {
+    if (typeof router !== "object" || isNil(router)) {
       throw new TypeError("Expected a contract router");
     }
     return Object.fromEntries(
