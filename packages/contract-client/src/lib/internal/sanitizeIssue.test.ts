@@ -66,6 +66,21 @@ describe(sanitizeIssue, () => {
     expect(sanitizeIssue({ message: "private", path: ["name"] }, schema)).toEqual({ path: "name" });
   });
 
+  it("traverses 40 recursive union links without multiplying schema candidates", () => {
+    const node: z.ZodType = z.lazy(() =>
+      z.discriminatedUnion("type", [
+        z.object({ type: z.literal("worker"), next: node.optional(), name: z.string() }),
+        z.object({ type: z.literal("workplace"), next: node.optional(), name: z.string() }),
+      ]),
+    );
+    const path = [...Array.from({ length: 40 }, () => "next"), "name", "private"];
+    const started = performance.now();
+    expect(sanitizeIssue({ message: "private", path }, node)).toEqual({
+      path: `${"next.".repeat(40)}name.*`,
+    });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("omits absent paths and non-string codes", () => {
     const numericCode = { message: "private", code: 42 };
     const stringCode = { message: "private", code: "custom" };

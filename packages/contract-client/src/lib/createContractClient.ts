@@ -10,7 +10,11 @@ import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch
 
 import { type ContractClientError } from "./contractClientError";
 import { mapCallError } from "./internal/mapCallError";
-import { preserveHttpError } from "./internal/preserveHttpError";
+import {
+  CALL_RESPONSE,
+  type CallResponseRecord,
+  preserveHttpError,
+} from "./internal/preserveHttpError";
 
 // oxlint-disable-next-line typescript/no-generated-empty-object-type -- This is oRPC's exact default context, preserving its optional context and options types.
 type DefaultContext = Record<never, never>;
@@ -61,13 +65,21 @@ export function createContractClient<
   function wrap(router: AnyContractRouter, underlying: typeof client, path: string[]): unknown {
     if (isContractProcedure(router)) {
       return async (...arguments_: Parameters<typeof client>) => {
+        const responseRecord: CallResponseRecord = {};
+        const [, callOptions] = arguments_;
         try {
-          const output = await underlying(...arguments_);
+          const callArguments: Parameters<typeof client> = [...arguments_];
+          callArguments[1] = {
+            ...callOptions,
+            context: Object.assign({}, callOptions?.context, { [CALL_RESPONSE]: responseRecord }),
+          };
+          const output = await underlying(...callArguments);
           return success(output);
         } catch (cause) {
           return failure(
             mapCallError({
               cause,
+              responseRecord,
               options,
               procedure: path.join("."),
               route: router["~orpc"].route,

@@ -16,10 +16,11 @@ export function sanitizeIssue(issue: SchemaIssue, schema: unknown): ContractVali
   let schemas = [schema];
   const path = (issue.path ?? []).map((segment) => {
     const key = typeof segment === "object" ? segment.key : segment;
+    const seen = new Set<unknown>();
     const steps = schemas.flatMap((candidate) =>
-      expandSchemas(candidate).map((expanded) => stepSchema(expanded, key)),
+      expandSchemas(candidate, seen).map((expanded) => stepSchema(expanded, key)),
     );
-    schemas = steps.flatMap((step) => step.schemas);
+    schemas = [...new Set(steps.flatMap((step) => step.schemas))];
     return steps.some((step) => step.known) ? String(key) : "*";
   });
   return {
@@ -28,7 +29,7 @@ export function sanitizeIssue(issue: SchemaIssue, schema: unknown): ContractVali
   };
 }
 
-function expandSchemas(schema: unknown, seen = new Set<unknown>()): unknown[] {
+function expandSchemas(schema: unknown, seen: Set<unknown>): unknown[] {
   if (schema instanceof MapEntry) {
     return [schema];
   }

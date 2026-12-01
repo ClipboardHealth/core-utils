@@ -1,5 +1,10 @@
-import { type ClientContext, isORPCErrorStatus } from "@orpc/client";
+import { type ClientContext } from "@orpc/client";
 import { type StandardLinkClientInterceptorOptions } from "@orpc/client/standard";
+import {
+  StandardBracketNotationSerializer,
+  StandardOpenAPIJsonSerializer,
+  StandardOpenAPISerializer,
+} from "@orpc/openapi-client/standard";
 import { type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
 
 type ClientInterceptor<TContext extends ClientContext> = NonNullable<
@@ -7,52 +12,43 @@ type ClientInterceptor<TContext extends ClientContext> = NonNullable<
 >[number];
 type LazyResponse = Awaited<ReturnType<ClientInterceptor<ClientContext>>>;
 
-export class ResponseDecodeError extends Error {
-  public readonly status: number;
-  public readonly headers: LazyResponse["headers"];
+export const CALL_RESPONSE = Symbol("contract-client response");
 
-  public constructor(parameters: { response: LazyResponse; cause: unknown }) {
-    const { response, cause } = parameters;
-    super("Cannot read HTTP error response body", { cause });
-    this.status = response.status;
-    this.headers = response.headers;
-  }
+export interface CallResponseRecord {
+  response?: Pick<LazyResponse, "status" | "headers"> & { body: unknown };
 }
 
-/**
- * oRPC reads a non-2xx body before it builds an `ORPCError`, so a body that fails to read or parse
- * would lose the status. Wrapping the lazy body keeps the status without reading the body early.
- */
+const SERIALIZER = new StandardOpenAPISerializer(
+  new StandardOpenAPIJsonSerializer(),
+  new StandardBracketNotationSerializer({ maxBracketNotationArrayIndex: 4_294_967_294 }),
+);
+
+/** Records transport facts without consuming a body before the codec requests it. */
 export async function preserveHttpError<TContext extends ClientContext>(
   options: StandardLinkClientInterceptorOptions<TContext> & {
     next: () => Promise<LazyResponse>;
   },
 ): Promise<LazyResponse> {
   const response = await options.next();
-  if (!isORPCErrorStatus(response.status)) {
+  // The procedure wrapper attaches this private record to each call's copied context.
+  const record = options.context[CALL_RESPONSE] as CallResponseRecord;
+  const recorded: NonNullable<CallResponseRecord["response"]> = {
+    status: response.status,
+    headers: response.headers,
+    body: undefined,
+  };
+  record.response = recorded;
+  if (response.status >= 200 && response.status < 300) {
     return response;
+  }
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error("Unexpected HTTP redirect response");
   }
   const { body } = response;
   response.body = async () => {
-    try {
-      return await body();
-    } catch (cause) {
-      throw new ResponseDecodeError({ response, cause });
-    }
+    const decoded = await body();
+    recorded.body = SERIALIZER.deserialize(decoded);
+    return decoded;
   };
   return response;
 }
-
-/** oRPC wraps body read failures in its own `Error`, so look through the cause chain. */
-export function findResponseDecodeError(error: unknown): ResponseDecodeError | undefined {
-  let current = error;
-  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current instanceof Error; depth += 1) {
-    if (current instanceof ResponseDecodeError) {
-      return current;
-    }
-    current = current.cause;
-  }
-  return undefined;
-}
-
-const MAX_CAUSE_DEPTH = 3;

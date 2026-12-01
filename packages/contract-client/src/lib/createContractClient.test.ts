@@ -171,6 +171,18 @@ describe(createContractClient, () => {
     expect(metrics.increment).not.toHaveBeenCalled();
   });
 
+  it("preserves a received status below 200", async () => {
+    const { client, fetch } = setup();
+    fetch.mockResolvedValue(Response.error());
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 0,
+      headers: {},
+      body: undefined,
+    });
+  });
+
   it("keeps malformed successful JSON unexpected and does not pre-read success bodies", async () => {
     const { client, fetch } = setup();
     const response = new Response("{", { headers: { "content-type": "application/json" } });
@@ -244,6 +256,8 @@ describe(createContractClient, () => {
     if (!("content-type" in headers)) {
       response.headers.delete("content-type");
     }
+    const text = vi.spyOn(response, "text");
+    const clone = vi.spyOn(response, "clone");
     fetch.mockResolvedValue(response);
     const result = await client.workers.get(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
@@ -251,6 +265,8 @@ describe(createContractClient, () => {
       downstreamStatus: 503,
       body: expected,
     });
+    expect(text).toHaveBeenCalledOnce();
+    expect(clone).not.toHaveBeenCalled();
   });
 
   it("preserves file responses without interpreting their JSON content type", async () => {
@@ -276,13 +292,18 @@ describe(createContractClient, () => {
     const { client, fetch } = setup();
     const body = new FormData();
     body.set("error", "unavailable");
-    fetch.mockResolvedValue(new Response(body, { status: 503 }));
+    const response = new Response(body, { status: 503 });
+    const formData = vi.spyOn(response, "formData");
+    const clone = vi.spyOn(response, "clone");
+    fetch.mockResolvedValue(response);
     const result = await client.workers.get(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "http",
       downstreamStatus: 503,
       body: { error: "unavailable" },
     });
+    expect(formData).toHaveBeenCalledOnce();
+    expect(clone).not.toHaveBeenCalled();
   });
 
   it("keeps the status when a multipart HTTP error body is malformed", async () => {
@@ -324,12 +345,14 @@ describe(createContractClient, () => {
     });
   });
 
-  it.each(["application/json", "multipart/form-data", "text/event-stream", "text/plain"])(
+  it.each(["application/json", "multipart/form-data", "text/plain"])(
     "reads %s HTTP error bodies only once",
     async (contentType) => {
       const { client, fetch } = setup();
       const response = new Response("{", { status: 503, headers: { "content-type": contentType } });
       const clone = vi.spyOn(response, "clone");
+      const text = vi.spyOn(response, "text");
+      const formData = vi.spyOn(response, "formData");
       fetch.mockResolvedValue(response);
       const result = await client.workers.get(INPUT);
       expect(isFailure(result) && result.error).toMatchObject({
@@ -337,8 +360,31 @@ describe(createContractClient, () => {
         downstreamStatus: 503,
       });
       expect(clone).not.toHaveBeenCalled();
+      expect(text).toHaveBeenCalledTimes(contentType === "multipart/form-data" ? 0 : 1);
+      expect(formData).toHaveBeenCalledTimes(contentType === "multipart/form-data" ? 1 : 0);
     },
   );
+
+  it("returns an event iterator without calling text or formData on an HTTP error", async () => {
+    const { client, fetch } = setup();
+    const response = new Response("event: message\ndata: 1\n\n", {
+      status: 503,
+      headers: { "content-type": "text/event-stream" },
+    });
+    const clone = vi.spyOn(response, "clone");
+    const text = vi.spyOn(response, "text");
+    const formData = vi.spyOn(response, "formData");
+    fetch.mockResolvedValue(response);
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 503,
+      body: { next: expect.any(Function), [Symbol.asyncIterator]: expect.any(Function) },
+    });
+    expect(clone).not.toHaveBeenCalled();
+    expect(text).not.toHaveBeenCalled();
+    expect(formData).not.toHaveBeenCalled();
+  });
 
   it("keeps declared oRPC error data as the body when no HTTP envelope exists", async () => {
     const { client, fetch } = setup();
@@ -354,8 +400,135 @@ describe(createContractClient, () => {
       _tag: "http",
       downstreamStatus: 404,
       body,
-      headers: undefined,
+      headers: { "content-type": "application/json" },
     });
+  });
+
+  it.each([404, 503])("uses HTTP %i over the declared oRPC error status", async (status) => {
+    const { client, fetch } = setup();
+    const data = { status: 404, headers: {}, body: "missing", resource: "worker" };
+    fetch.mockResolvedValue(
+      Response.json(
+        { defined: true, code: "NOT_FOUND", status: 404, message: "Not found", data },
+        { status, headers: { "x-request-id": "request-123" } },
+      ),
+    );
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: status,
+      body: data,
+      headers: { "x-request-id": "request-123" },
+      cause: { status: 404 },
+    });
+  });
+
+  it.each([429, undefined])(
+    "keeps Retry-After on declared oRPC errors with status %s",
+    async (status) => {
+      const { client, fetch } = setup();
+      fetch.mockResolvedValue(
+        Response.json(
+          {
+            defined: true,
+            code: "TOO_MANY_REQUESTS",
+            status,
+            message: "Try later",
+            data: { retry: true },
+          },
+          { status: 429, headers: { "Retry-After": "15" } },
+        ),
+      );
+      const result = await client.workers.get(INPUT);
+      expect(isFailure(result) && result.error).toMatchObject({
+        _tag: "http",
+        downstreamStatus: 429,
+        headers: { "retry-after": "15" },
+        body: { retry: true },
+      });
+    },
+  );
+
+  it("rejects redirects without reading their schema-valid body and accepts the same body on 200", async () => {
+    const { client, fetch, logger, metrics } = setup();
+    const response = Response.json(BODY, { status: 302, headers: { location: "/login" } });
+    const text = vi.spyOn(response, "text");
+    const formData = vi.spyOn(response, "formData");
+    const clone = vi.spyOn(response, "clone");
+    fetch.mockResolvedValueOnce(response);
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 302,
+      headers: { location: "/login" },
+      body: undefined,
+    });
+    expect(text).not.toHaveBeenCalled();
+    expect(formData).not.toHaveBeenCalled();
+    expect(clone).not.toHaveBeenCalled();
+    expect(response.bodyUsed).toBe(false);
+    expect(await client.workers.get(INPUT)).toEqual(
+      success({ ...BODY, createdAt: new Date(BODY.createdAt) }),
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(metrics.increment).not.toHaveBeenCalled();
+  });
+
+  it("keeps response records separate for concurrent calls sharing frozen options and context", async () => {
+    const context = Object.freeze({ token: "token" });
+    const callOptions = Object.freeze({ context });
+    const headers = vi.fn(({ context }: { context: { token: string } }) => ({
+      authorization: context.token,
+    }));
+    const logger = { error: vi.fn() };
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal("fetch", fetch);
+    const client = createContractClient<typeof CONTRACT, { token: string }>(CONTRACT, {
+      url: "https://example.com",
+      headers,
+      logger,
+    });
+    let finishFirst: (() => void) | undefined;
+    const firstResponse = new Response(
+      new ReadableStream({
+        start: (controller) => {
+          controller.enqueue(new TextEncoder().encode('"missing"'));
+          finishFirst = () => {
+            controller.close();
+          };
+        },
+      }),
+      { status: 404, headers: { "content-type": "application/json", "x-request-id": "first" } },
+    );
+    fetch
+      .mockResolvedValueOnce(firstResponse)
+      .mockResolvedValueOnce(
+        Response.json("unavailable", { status: 503, headers: { "x-request-id": "second" } }),
+      );
+    const first = client.workers.get(INPUT, callOptions);
+    const second = await client.workers.get(INPUT, callOptions);
+    finishFirst?.();
+    const firstResult = await first;
+    expect(isFailure(firstResult) && firstResult.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 404,
+      body: "missing",
+      headers: { "x-request-id": "first" },
+    });
+    expect(isFailure(second) && second.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 503,
+      body: "unavailable",
+      headers: { "x-request-id": "second" },
+    });
+    expect(Reflect.ownKeys(context)).toEqual(["token"]);
+    expect(callOptions).toEqual({ context: { token: "token" } });
+    expect(headers).toHaveBeenCalledTimes(2);
+    expect(
+      fetch.mock.calls.map(
+        ([request]) => request instanceof Request && request.headers.get("authorization"),
+      ),
+    ).toEqual(["token", "token"]);
   });
 
   it("rejects invalid input before fetch and emits only sanitized validation telemetry", async () => {
@@ -509,6 +682,53 @@ describe(createContractClient, () => {
     expect(isFailure(result) && result.error.cause).toBe(cause);
     expect(logger.error).not.toHaveBeenCalled();
     expect(metrics.increment).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "AbortError", reason: "aborted" },
+    { name: "TimeoutError", reason: "timeout" },
+  ])(
+    "returns $reason when a 2xx body read fails mid-stream with $name",
+    async ({ name, reason }) => {
+      const { client, fetch, logger, metrics } = setup();
+      const controller = new AbortController();
+      const signal = name === "TimeoutError" ? AbortSignal.timeout(10) : controller.signal;
+      const stream = new ReadableStream({
+        start: (streamController) => {
+          streamController.enqueue(new TextEncoder().encode('{"name":'));
+          signal.addEventListener("abort", () => {
+            streamController.error(signal.reason);
+          });
+        },
+        pull: () => {
+          if (name === "AbortError") {
+            controller.abort();
+          }
+        },
+      });
+      const response = new Response(stream, { headers: { "content-type": "application/json" } });
+      const text = vi.spyOn(response, "text");
+      fetch.mockResolvedValue(response);
+      const result = await client.workers.get(INPUT, { signal });
+      expect(isFailure(result) && result.error).toBeInstanceOf(ContractClientTransportError);
+      expect(isFailure(result) && result.error).toMatchObject({
+        _tag: "transport",
+        reason,
+        cause: { cause: signal.reason },
+      });
+      expect(text).toHaveBeenCalledOnce();
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(metrics.increment).not.toHaveBeenCalled();
+    },
+  );
+
+  it("bounds cause traversal even when an error has a cyclic cause", async () => {
+    const { client, fetch } = setup();
+    const cause = new Error("cyclic");
+    cause.cause = cause;
+    fetch.mockRejectedValue(cause);
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({ _tag: "unexpected", cause });
   });
 
   it("preserves the fetch failure and its nested network code", async () => {

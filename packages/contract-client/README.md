@@ -6,6 +6,7 @@ Typed clients for Clipboard service contracts. `createContractClient` preserves 
 
 - [Install](#install)
 - [Usage](#usage)
+- [How it works](#how-it-works)
 - [Errors](#errors)
 - [Telemetry](#telemetry)
 - [Caller responsibilities](#caller-responsibilities)
@@ -14,7 +15,7 @@ Typed clients for Clipboard service contracts. `createContractClient` preserves 
 ## Install
 
 ```bash
-npm install @clipboard-health/contract-client @clipboard-health/util-ts @orpc/client @orpc/contract @orpc/openapi-client zod
+npm install @clipboard-health/contract-client @clipboard-health/util-ts @orpc/client @orpc/contract @orpc/openapi-client zod@^3
 ```
 
 ## Usage
@@ -73,17 +74,21 @@ export async function loadWorkerProfiles(parameters: {
 
 </embedex>
 
+## How it works
+
+Each procedure call gets a private response record on a copy of its context, leaving caller-owned options and context unchanged. The package's client interceptor records the real HTTP status and headers. For error responses it wraps oRPC's lazy body reader, recording the decoded body when oRPC reads it, without cloning or reading the response twice. HTTP errors use these transport facts even when a declared oRPC error contains a different status. Their body is the declared error data for an oRPC error JSON response, otherwise the decoded HTTP body. Received 3xx responses return an HTTP failure without reading their body. Successful 2xx responses continue through oRPC decoding and contract validation.
+
 ## Errors
 
 All five error classes extend `ServiceError`; `ContractClientError` is their discriminated union. Branch on `_tag` or use `matchServiceResult` for exhaustive handling. Original causes are preserved without conversion. Construction errors, such as invalid contracts, may throw.
 
-| `_tag`               | Class                                   | Detection and fields                                                                                                                                                                                                                                                                                                                             |
-| -------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `http`               | `ContractClientHttpError`               | A downstream HTTP failure, including a non-2xx response whose body cannot be read or parsed. `downstreamStatus` preserves the real status. `body` contains the decoded body or declared error data, and is undefined when the body cannot be read or parsed; the read failure is in `cause`. `headers` contains response headers when available. |
-| `requestValidation`  | `ContractClientRequestValidationError`  | `BAD_REQUEST` with a `ValidationError` cause; no request is sent. `validationIssues` contains sanitized dotted paths (`*` for dynamic or unverified segments) and optional string codes.                                                                                                                                                         |
-| `responseValidation` | `ContractClientResponseValidationError` | An unwrapped `ValidationError` from response validation. `validationIssues` contains sanitized dotted paths (`*` for dynamic or unverified segments) and optional string codes.                                                                                                                                                                  |
-| `transport`          | `ContractClientTransportError`          | A `TimeoutError` (such as `AbortSignal.timeout`) has `reason: "timeout"`, an `AbortError` from caller cancellation has `reason: "aborted"`, and a fetch network `TypeError` has `reason: "network"`. The original error, including its nested network cause, is available as `cause`.                                                            |
-| `unexpected`         | `ContractClientUnexpectedError`         | Any other rejection, including caller interceptor errors and undecodable 2xx response bodies. `cause` is the original value.                                                                                                                                                                                                                     |
+| `_tag`               | Class                                   | Detection and fields                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `http`               | `ContractClientHttpError`               | A downstream HTTP failure, including a non-2xx response whose body cannot be read or parsed. `downstreamStatus` preserves the real status. `body` contains the decoded body or declared error data, and is undefined when the body cannot be read or parsed; the read failure is in `cause`. `headers` contains the real response headers, including on declared oRPC errors. Received 3xx responses fail without reading their body, so their `body` is undefined. |
+| `requestValidation`  | `ContractClientRequestValidationError`  | `BAD_REQUEST` with a `ValidationError` cause; no request is sent. `validationIssues` contains sanitized dotted paths (`*` for dynamic or unverified segments) and optional string codes.                                                                                                                                                                                                                                                                            |
+| `responseValidation` | `ContractClientResponseValidationError` | An unwrapped `ValidationError` from response validation. `validationIssues` contains sanitized dotted paths (`*` for dynamic or unverified segments) and optional string codes.                                                                                                                                                                                                                                                                                     |
+| `transport`          | `ContractClientTransportError`          | A direct or wrapped `TimeoutError` (such as `AbortSignal.timeout`) has `reason: "timeout"`, a direct or wrapped `AbortError` from caller cancellation has `reason: "aborted"`, and a fetch network `TypeError` has `reason: "network"`. The original error, including its nested network cause, is available as `cause`.                                                                                                                                            |
+| `unexpected`         | `ContractClientUnexpectedError`         | Any other rejection, including caller interceptor errors and undecodable 2xx response bodies. `cause` is the original value.                                                                                                                                                                                                                                                                                                                                        |
 
 `ServiceError.issues` retains its service-code and array-path shape. Validation errors expose the sanitized dotted-path details separately as `validationIssues: ContractValidationIssue[]`. Validation, transport and unexpected errors have `internal` service issues and status 500. HTTP statuses 400, 401, 403, 404, 409, 422 and 429 map to the corresponding service code; other statuses map to `internal` while preserving `downstreamStatus`.
 

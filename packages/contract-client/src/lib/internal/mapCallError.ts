@@ -1,5 +1,6 @@
-import { ORPCError } from "@orpc/client";
+import { isORPCErrorJson, ORPCError } from "@orpc/client";
 import { type Route, ValidationError } from "@orpc/contract";
+import { fillORPCErrorJsonStatus } from "@orpc/openapi-client/standard";
 
 import {
   type ContractClientError,
@@ -16,7 +17,7 @@ import {
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
 } from "../telemetry";
 
-import { findResponseDecodeError } from "./preserveHttpError";
+import { type CallResponseRecord } from "./preserveHttpError";
 import { sanitizeIssue } from "./sanitizeIssue";
 
 interface ErrorOptions {
@@ -26,6 +27,7 @@ interface ErrorOptions {
 
 export function mapCallError(parameters: {
   cause: unknown;
+  responseRecord: CallResponseRecord;
   options: ErrorOptions;
   procedure: string;
   route: Route;
@@ -42,16 +44,14 @@ export function mapCallError(parameters: {
   if (validationError instanceof ValidationError) {
     return createValidationError({ ...parameters, validationError, requestValidation });
   }
-  if (cause instanceof ORPCError) {
-    return createHttpError({ ...call, cause });
-  }
-  const decodeError = findResponseDecodeError(cause);
-  if (decodeError !== undefined) {
+  const { response } = parameters.responseRecord;
+  if (response !== undefined && (response.status < 200 || response.status >= 300)) {
+    const errorJson = fillORPCErrorJsonStatus(response.body, response.status);
     return new ContractClientHttpError({
       ...call,
-      downstreamStatus: decodeError.status,
-      headers: decodeError.headers,
-      body: undefined,
+      downstreamStatus: response.status,
+      headers: response.headers,
+      body: isORPCErrorJson(errorJson) ? errorJson.data : response.body,
     });
   }
   const reason = toTransportReason(cause);
@@ -61,35 +61,16 @@ export function mapCallError(parameters: {
   return new ContractClientUnexpectedError(call);
 }
 
-function createHttpError(parameters: {
-  procedure: string;
-  cause: ORPCError<string, unknown>;
-}): ContractClientHttpError {
-  const { cause } = parameters;
-  const data: unknown = cause.data;
-  const response =
-    typeof data === "object" &&
-    data !== null &&
-    "body" in data &&
-    "headers" in data &&
-    "status" in data &&
-    data.status === cause.status
-      ? data
-      : undefined;
-  return new ContractClientHttpError({
-    ...parameters,
-    downstreamStatus: cause.status,
-    body: response === undefined ? data : response.body,
-    headers: response !== undefined && "headers" in response ? response.headers : undefined,
-  });
-}
-
 function toTransportReason(cause: unknown): ContractClientTransportError["reason"] | undefined {
-  if (cause instanceof Error && cause.name === "TimeoutError") {
-    return "timeout";
-  }
-  if (cause instanceof Error && cause.name === "AbortError") {
-    return "aborted";
+  let current = cause;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current instanceof Error; depth += 1) {
+    if (current.name === "TimeoutError") {
+      return "timeout";
+    }
+    if (current.name === "AbortError") {
+      return "aborted";
+    }
+    current = current.cause;
   }
   if (
     cause instanceof TypeError &&
@@ -148,3 +129,5 @@ function createValidationError(parameters: {
   }
   return error;
 }
+
+const MAX_CAUSE_DEPTH = 3;
