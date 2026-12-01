@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/oxlint-config",
-  "version": "6.2.3",
+  "version": "6.2.4",
   "description": "Shared Oxlint configuration for Clipboard Health repositories.",
   "keywords": [
     "config",
@@ -20,7 +20,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@clipboard-health/oxlint-plugin": "1.14.3"
+    "@clipboard-health/oxlint-plugin": "1.14.4"
   },
   "peerDependencies": {
     "oxlint": ">=1.92.0",
