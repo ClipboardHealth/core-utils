@@ -1,5 +1,8 @@
-import { type ClientContext, isORPCErrorJson } from "@orpc/client";
-import { type StandardLinkClientInterceptorOptions } from "@orpc/client/standard";
+import { type ClientContext, isORPCErrorJson, ORPCError } from "@orpc/client";
+import {
+  getMalformedResponseErrorCode,
+  type StandardLinkClientInterceptorOptions,
+} from "@orpc/client/standard";
 import { fillORPCErrorJsonStatus } from "@orpc/openapi-client/standard";
 import { type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
 
@@ -12,25 +15,39 @@ export class DownstreamHttpError extends Error {
   public readonly status: number;
   public readonly headers: LazyResponse["headers"];
   public readonly body: unknown;
+  public readonly bodySource: "errorData" | "responseBody";
 
   public constructor(parameters: {
     response: Pick<LazyResponse, "status" | "headers">;
     body: unknown;
+    bodySource?: "errorData" | "responseBody";
     cause?: unknown;
   }) {
     super("Downstream HTTP response failed", { cause: parameters.cause });
     this.status = parameters.response.status;
     this.headers = parameters.response.headers;
     this.body = parameters.body;
+    this.bodySource = parameters.bodySource ?? "responseBody";
   }
 }
 
 /** Receives the body after oRPC has read and deserialized it. */
-export function decodeHttpError(deserialized: unknown, response: LazyResponse): never {
+export function decodeHttpError(
+  deserialized: unknown,
+  response: LazyResponse,
+): ORPCError<string, unknown> {
   const errorJson = fillORPCErrorJsonStatus(deserialized, response.status);
-  throw new DownstreamHttpError({
-    response,
-    body: isORPCErrorJson(errorJson) ? errorJson.data : deserialized,
+  if (isORPCErrorJson(errorJson)) {
+    return new ORPCError(errorJson.code, {
+      ...errorJson,
+      status: response.status,
+      cause: new DownstreamHttpError({ response, body: deserialized, bodySource: "errorData" }),
+    });
+  }
+  return new ORPCError(getMalformedResponseErrorCode(response.status), {
+    status: response.status,
+    data: { ...response, body: deserialized },
+    cause: new DownstreamHttpError({ response, body: deserialized }),
   });
 }
 

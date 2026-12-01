@@ -27,6 +27,8 @@ import {
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
 } from "../index";
 
+import { DownstreamHttpError } from "./internal/preserveHttpError";
+
 const OUTPUT = z.object({ createdAt: z.coerce.date(), name: z.string() });
 const CONTRACT = {
   workers: {
@@ -70,6 +72,17 @@ function setup(options: Partial<ContractClientOptions> = {}) {
     metrics,
     ...options,
   });
+  return { client, fetch, logger, metrics };
+}
+
+function setupDeclaredError() {
+  const { fetch, logger, metrics } = setup();
+  const client = createContractClient(
+    CONTRACT.workers.get.errors({
+      NOT_FOUND: { status: 404, data: z.object({ at: z.coerce.date() }) },
+    }),
+    { url: "https://example.com", logger, metrics },
+  );
   return { client, fetch, logger, metrics };
 }
 
@@ -569,6 +582,107 @@ describe(createContractClient, () => {
     expect(clone).not.toHaveBeenCalled();
     expect(text).not.toHaveBeenCalled();
     expect(formData).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "matching",
+      data: { at: "2026-01-02T03:04:05.000Z" },
+      defined: false,
+      expectedDefined: true,
+      expectedBody: { at: new Date("2026-01-02T03:04:05.000Z") },
+    },
+    {
+      name: "non-matching",
+      data: { at: "not-a-date" },
+      defined: true,
+      expectedDefined: false,
+      expectedBody: { at: "not-a-date" },
+    },
+  ])(
+    "preserves the HTTP marker when validation rebuilds a $name declared error",
+    async ({ data, defined, expectedDefined, expectedBody }) => {
+      const { client, fetch, logger, metrics } = setupDeclaredError();
+      const deserialize = vi.spyOn(StandardOpenAPISerializer.prototype, "deserialize");
+      const body = { defined, code: "NOT_FOUND", status: 404, message: "Not found", data };
+      const response = Response.json(body, {
+        status: 404,
+        headers: { "x-request-id": "request-123" },
+      });
+      const text = vi.spyOn(response, "text");
+      fetch.mockResolvedValue(response);
+      const result = await client(INPUT);
+      expect(isFailure(result) && result.error).toMatchObject({
+        _tag: "http",
+        downstreamStatus: 404,
+        headers: { "x-request-id": "request-123" },
+        body: expectedBody,
+        cause: {
+          code: "NOT_FOUND",
+          message: "Not found",
+          status: 404,
+          defined: expectedDefined,
+          data: expectedBody,
+          cause: expect.any(DownstreamHttpError),
+        },
+      });
+      expect(isFailure(result) && result.error.cause).toBeInstanceOf(ORPCError);
+      expect(isFailure(result) && result.error.cause).toMatchObject({
+        cause: {
+          status: 404,
+          headers: { "x-request-id": "request-123" },
+          body,
+        },
+      });
+      expect(text).toHaveBeenCalledOnce();
+      expect(deserialize).toHaveBeenCalledOnce();
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(metrics.increment).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not validate a declared 404 error when the real HTTP status is 503", async () => {
+    const { client, fetch } = setupDeclaredError();
+    const data = { at: "2026-01-02T03:04:05.000Z" };
+    fetch.mockResolvedValue(
+      Response.json(
+        { defined: true, code: "NOT_FOUND", status: 404, message: "Not found", data },
+        { status: 503, headers: { "retry-after": "15" } },
+      ),
+    );
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 503,
+      headers: { "retry-after": "15" },
+      body: data,
+      cause: {
+        status: 503,
+        defined: false,
+        data,
+        cause: expect.any(DownstreamHttpError),
+      },
+    });
+  });
+
+  it("keeps a JSON:API body on a procedure that declares NOT_FOUND", async () => {
+    const { client, fetch } = setupDeclaredError();
+    const body = { errors: [{ detail: "not found" }] };
+    fetch.mockResolvedValue(
+      Response.json(body, { status: 404, headers: { "x-request-id": "request-123" } }),
+    );
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 404,
+      headers: { "x-request-id": "request-123" },
+      body,
+      cause: {
+        code: "NOT_FOUND",
+        defined: false,
+        cause: expect.any(DownstreamHttpError),
+      },
+    });
   });
 
   it("keeps declared oRPC error data as the body when no HTTP envelope exists", async () => {

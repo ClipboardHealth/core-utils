@@ -16,7 +16,7 @@ import {
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
 } from "../telemetry";
 
-import { findDownstreamHttpError } from "./preserveHttpError";
+import { DownstreamHttpError, findDownstreamHttpError } from "./preserveHttpError";
 import { sanitizeIssue } from "./sanitizeIssue";
 
 interface ErrorOptions {
@@ -67,6 +67,14 @@ function createHttpError(parameters: {
 }): ContractClientHttpError {
   const { cause } = parameters;
   const data: unknown = cause.data;
+  if (cause.cause instanceof DownstreamHttpError) {
+    return new ContractClientHttpError({
+      ...parameters,
+      downstreamStatus: cause.status,
+      headers: cause.cause.headers,
+      body: cause.cause.bodySource === "errorData" ? data : cause.cause.body,
+    });
+  }
   const response =
     typeof data === "object" &&
     data !== null &&
