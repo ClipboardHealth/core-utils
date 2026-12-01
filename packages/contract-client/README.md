@@ -82,7 +82,9 @@ Received 3xx responses return an HTTP failure without reading their body. A lazy
 
 ## Errors
 
-All five error classes extend `ServiceError`; `ContractClientError` is their discriminated union. Branch on `_tag` or use `matchServiceResult` for exhaustive handling. Original causes are preserved without conversion. Construction errors, such as invalid contracts, may throw.
+All five error classes extend `ServiceError`; `ContractClientError` is their discriminated union. Branch on `_tag` or use `matchServiceResult` for exhaustive handling. For each procedure, the HTTP error's `body` is a plain union of its declared error data schemas' parsed output types, the parsed output of `apiErrors`, and `undefined`. Declarations without a data schema contribute no additional type. A procedure without declared errors gets only the `apiErrors` output type and `undefined`. The union does not narrow by `downstreamStatus`.
+
+`ContractClientHttpError<TBody = unknown>` and `ContractClientError<TBody = unknown>` accept a body type; their defaults preserve existing standalone usages. Original causes are preserved without conversion. Construction errors, such as invalid contracts, may throw.
 
 | `_tag`               | Class                                   | Detection and fields                                                                                                                                                                                                                                                                                                                                                                  |
 | -------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -124,13 +124,18 @@ describe(createContractClient, () => {
       Parameters<ContractRouterClient<typeof CONTRACT>["optional"]>
     >();
     expectTypeOf<Awaited<ReturnType<typeof client.workers.get>>>().toEqualTypeOf<
-      ServiceResult<{ name: string; createdAt: Date }, ContractClientError>
+      ServiceResult<
+        { name: string; createdAt: Date },
+        ContractClientError<z.output<typeof apiErrors> | undefined>
+      >
     >();
     expectTypeOf<
       Parameters<ContractClient<typeof CONTRACT, { token: string }>["workers"]["get"]>
     >().toEqualTypeOf<
       Parameters<ContractRouterClient<typeof CONTRACT, { token: string }>["workers"]["get"]>
     >();
+    expectTypeOf<ContractClientHttpError["body"]>().toBeUnknown();
+    expectTypeOf<Extract<ContractClientError, { _tag: "http" }>["body"]>().toBeUnknown();
     fetch.mockResolvedValue(Response.json("ok"));
     expect(await client.optional()).toEqual(success("ok"));
   });
@@ -156,6 +161,14 @@ describe(createContractClient, () => {
         throw new Error("Expected failure");
       }
       expect(result.error).toBeInstanceOf(ContractClientHttpError);
+      if (result.error._tag === "http") {
+        expectTypeOf(result.error.body).toEqualTypeOf<z.output<typeof apiErrors> | undefined>();
+        const firstError = result.error.body?.errors[0];
+        expectTypeOf(firstError).toEqualTypeOf<
+          z.output<typeof apiErrors>["errors"][number] | undefined
+        >();
+        expect(firstError?.code).toBe("downstream");
+      }
       expect(result.error).toMatchObject({
         _tag: "http",
         downstreamStatus: status,
@@ -779,6 +792,56 @@ describe(createContractClient, () => {
     expect(metrics.increment).not.toHaveBeenCalled();
   });
 
+  it("infers the union of declared error schema outputs for each nested procedure", async () => {
+    const { fetch, logger } = setup();
+    const conflict = z.object({ retryAt: z.string().transform((value) => new Date(value)) });
+    const contract = {
+      workers: {
+        get: CONTRACT.workers.get.errors({
+          NOT_FOUND: { data: apiErrors },
+          CONFLICT: { data: conflict },
+          FORBIDDEN: { status: 403 },
+        }),
+        optional: CONTRACT.optional,
+      },
+    };
+    const client = createContractClient(contract, { url: "https://example.com", logger });
+    type Body = z.output<typeof apiErrors> | { retryAt: Date } | undefined;
+    expectTypeOf<Awaited<ReturnType<typeof client.workers.get>>>().toEqualTypeOf<
+      ServiceResult<{ name: string; createdAt: Date }, ContractClientError<Body>>
+    >();
+    expectTypeOf<Awaited<ReturnType<typeof client.workers.optional>>>().toEqualTypeOf<
+      ServiceResult<string, ContractClientError<z.output<typeof apiErrors> | undefined>>
+    >();
+    expectTypeOf<Parameters<typeof client.workers.get>>().toEqualTypeOf<
+      Parameters<ContractRouterClient<typeof contract>["workers"]["get"]>
+    >();
+    fetch.mockResolvedValue(
+      Response.json({ retryAt: "2026-01-02T03:04:05.000Z" }, { status: 409 }),
+    );
+    const result = await client.workers.get(INPUT);
+    expect(
+      matchServiceResult(result, {
+        onSuccess: (value) => value.name,
+        onError: {
+          http: (error) => {
+            expectTypeOf(error.body).toEqualTypeOf<Body>();
+            return "http";
+          },
+          requestValidation: () => "request",
+          responseValidation: () => "response",
+          transport: () => "transport",
+          unexpected: () => "unexpected",
+        },
+      }),
+    ).toBe("http");
+    if (!isFailure(result) || result.error._tag !== "http") {
+      throw new Error("Expected HTTP failure");
+    }
+    expectTypeOf(result.error.body).toEqualTypeOf<Body>();
+    expect(result.error.body).toEqual({ retryAt: new Date("2026-01-02T03:04:05.000Z") });
+  });
+
   it("returns sanitized response validation with status for an invalid JSON:API body", async () => {
     const { client, fetch, logger, metrics } = setup();
     fetch.mockResolvedValue(Response.json({ message: "private value" }, { status: 404 }));
@@ -845,6 +908,12 @@ describe(createContractClient, () => {
         url: "https://example.com",
         logger,
       });
+      expectTypeOf<Awaited<ReturnType<typeof client>>>().toEqualTypeOf<
+        ServiceResult<
+          { name: string; createdAt: Date },
+          ContractClientError<z.output<typeof apiErrors> | undefined>
+        >
+      >();
       fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
       const result = await client(INPUT);
       expect(isFailure(result) && result.error).toMatchObject({

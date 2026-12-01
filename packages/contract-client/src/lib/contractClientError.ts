@@ -10,16 +10,16 @@ interface CallErrorParameters {
   cause: unknown;
 }
 
-export class ContractClientHttpError extends ServiceError {
+export class ContractClientHttpError<TBody = unknown> extends ServiceError {
   public readonly _tag = "http";
   public readonly downstreamStatus: number;
-  public readonly body: unknown;
+  public readonly body: TBody;
   public readonly headers: unknown;
 
   public constructor(
     parameters: CallErrorParameters & {
       downstreamStatus: number;
-      body: unknown;
+      body: TBody;
       headers?: unknown;
     },
   ) {
@@ -105,8 +105,8 @@ export class ContractClientUnexpectedError extends ServiceError {
   }
 }
 
-export type ContractClientError =
-  | ContractClientHttpError
+export type ContractClientError<TBody = unknown> =
+  | ContractClientHttpError<TBody>
   | ContractClientRequestValidationError
   | ContractClientResponseValidationError
   | ContractClientTransportError

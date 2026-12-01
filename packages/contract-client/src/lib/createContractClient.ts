@@ -1,8 +1,14 @@
+import { type apiErrors } from "@clipboard-health/contract-core";
 import { failure, type ServiceResult, success } from "@clipboard-health/util-ts";
 import { createORPCClient, type Client, type ClientContext } from "@orpc/client";
 import {
+  type AnyContractProcedure,
   type AnyContractRouter,
+  type AnySchema,
   type ContractRouterClient,
+  type ErrorMap,
+  type InferContractRouterErrorMap,
+  type InferSchemaOutput,
   isContractProcedure,
 } from "@orpc/contract";
 import { RequestValidationPlugin, ResponseValidationPlugin } from "@orpc/contract/plugins";
@@ -24,16 +30,38 @@ export interface ContractClientOptions<TContext extends ClientContext = DefaultC
   link?: Pick<OpenAPILinkOptions<TContext>, "adapterInterceptors" | "interceptors" | "plugins">;
 }
 
-type ResultClient<TClient> = TClient extends (
+type ApiErrors = InferSchemaOutput<typeof apiErrors>;
+
+// oRPC infers ORPCError unions; this selects only declarations with a data schema.
+type InferDeclaredErrorData<TErrorMap extends ErrorMap> = {
+  [K in keyof TErrorMap]: TErrorMap[K] extends { data: infer TSchema extends AnySchema }
+    ? InferSchemaOutput<TSchema>
+    : never;
+}[keyof TErrorMap];
+
+type ResultClient<TClient, TErrorMap extends ErrorMap> = TClient extends (
   ...arguments_: infer TArguments
 ) => PromiseLike<infer TOutput>
-  ? (...arguments_: TArguments) => Promise<ServiceResult<TOutput, ContractClientError>>
-  : { [K in keyof TClient]: ResultClient<TClient[K]> };
+  ? (
+      ...arguments_: TArguments
+    ) => Promise<
+      ServiceResult<
+        TOutput,
+        ContractClientError<InferDeclaredErrorData<TErrorMap> | ApiErrors | undefined>
+      >
+    >
+  : never;
 
 export type ContractClient<
   TRouter extends AnyContractRouter,
   TContext extends ClientContext = DefaultContext,
-> = ResultClient<ContractRouterClient<TRouter, TContext>>;
+> = TRouter extends AnyContractProcedure
+  ? ResultClient<ContractRouterClient<TRouter, TContext>, InferContractRouterErrorMap<TRouter>>
+  : {
+      [K in keyof TRouter]: TRouter[K] extends AnyContractRouter
+        ? ContractClient<TRouter[K], TContext>
+        : never;
+    };
 
 export function createContractClient<
   TRouter extends AnyContractRouter,
