@@ -23,6 +23,7 @@
 - [background-jobs-adapter](./packages/background-jobs-adapter/README.md): Minimal adapter interface for background jobs operations supporting Mongo and Postgres implementations.
 - [clearance](./packages/clearance/README.md): Localhost HTTP/HTTPS egress proxy with hostname allow-listing, plus a macOS Safehouse integration for sandboxed agent processes.
 - [config](./packages/config/README.md): Type-safe static configuration management: a pure function to resolve, validate against a Zod schema, and freeze configuration values.
+- [contract-client](./packages/contract-client/README.md): Typed clients for Clipboard service contracts: ServiceResult calls with consistent contract-validation logs and metrics.
 - [contract-core](./packages/contract-core/README.md): Shared Zod schemas for Clipboard's contracts.
 - [embedex](./packages/embedex/README.md): Embed shared text and code snippets from source files into destination files.
 - [eslint-config](./packages/eslint-config/README.md): Our ESLint configuration.
