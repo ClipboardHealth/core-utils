@@ -112,14 +112,20 @@ async function validateHttpError(
     )
     .map(([, config]) => config?.data ?? apiErrors);
   const schemas = declaredSchemas.length === 0 ? [apiErrors] : declaredSchemas;
-  const results = await Promise.all(
+  // A schema that throws counts as not matching, so one bad refinement can't reject the call.
+  const results = await Promise.allSettled(
     schemas.map(async (schema) => {
       const result = await schema["~standard"].validate(httpError.body);
       return { result, schema };
     }),
   );
   const issues: ContractValidationIssue[] = [];
-  for (const { result, schema } of results) {
+  for (const settled of results) {
+    if (settled.status === "rejected") {
+      issues.push({ path: "", code: "schema_validation_threw" });
+      continue;
+    }
+    const { result, schema } = settled.value;
     if (result.issues === undefined) {
       return new ContractClientHttpError({
         procedure,

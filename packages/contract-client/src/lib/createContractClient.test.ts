@@ -872,6 +872,66 @@ describe(createContractClient, () => {
     });
   });
 
+  it("returns response validation when the only matching error schema throws", async () => {
+    const { fetch, logger, metrics } = setup();
+    const throwing = z.object({ conflict: z.string() }).superRefine(() => {
+      throw new Error("refinement bug");
+    });
+    const client = createContractClient(
+      CONTRACT.workers.get.errors({ CONFLICT: { status: 409, data: throwing } }),
+      { url: "https://example.com", logger, metrics },
+    );
+    fetch.mockResolvedValue(Response.json({ conflict: "taken" }, { status: 409 }));
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "responseValidation",
+      validationIssues: [{ path: "", code: "schema_validation_threw" }],
+    });
+    expect(logger.error).toHaveBeenCalledOnce();
+    expect(metrics.increment).toHaveBeenCalledOnce();
+  });
+
+  it("uses a matching error schema when another schema for the same status throws", async () => {
+    const { fetch, logger } = setup();
+    const throwing = z.object({ first: z.string() }).superRefine(() => {
+      throw new Error("refinement bug");
+    });
+    const client = createContractClient(
+      CONTRACT.workers.get.errors({
+        FIRST: { status: 409, data: throwing },
+        SECOND: { status: 409, data: z.object({ second: z.string() }) },
+      }),
+      { url: "https://example.com", logger },
+    );
+    fetch.mockResolvedValue(Response.json({ second: "taken" }, { status: 409 }));
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "http",
+      downstreamStatus: 409,
+      body: { second: "taken" },
+    });
+  });
+
+  it("returns unexpected when mapping a failure throws", async () => {
+    const { fetch, logger } = setup();
+    const contract = CONTRACT.workers.get.errors({});
+    Object.defineProperty(contract["~orpc"], "errorMap", {
+      value: new Proxy(
+        {},
+        {
+          ownKeys: () => {
+            throw new Error("error map bug");
+          },
+        },
+      ),
+    });
+    const client = createContractClient(contract, { url: "https://example.com", logger });
+    fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
+    const result = await client(INPUT);
+    expect(isFailure(result) && result.error._tag).toBe("unexpected");
+    expect(isFailure(result) && result.error.cause).toBeInstanceOf(Error);
+  });
+
   it.each([{}, { NOT_FOUND: { status: 404 } }])(
     "falls back to apiErrors when declared data is absent: %o",
     async (errorMap) => {

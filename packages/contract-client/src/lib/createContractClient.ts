@@ -14,7 +14,7 @@ import {
 import { RequestValidationPlugin, ResponseValidationPlugin } from "@orpc/contract/plugins";
 import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
 
-import { type ContractClientError } from "./contractClientError";
+import { type ContractClientError, ContractClientUnexpectedError } from "./contractClientError";
 import { mapCallError } from "./internal/mapCallError";
 import { decodeHttpError, preserveHttpError } from "./internal/preserveHttpError";
 
@@ -94,17 +94,22 @@ export function createContractClient<
           const output = await underlying(...arguments_);
           return success(output);
         } catch (cause) {
-          return failure(
-            await mapCallError({
-              cause,
-              errorMap: router["~orpc"].errorMap,
-              options,
-              procedure: path.join("."),
-              route: router["~orpc"].route,
-              inputSchema: router["~orpc"].inputSchema,
-              outputSchema: router["~orpc"].outputSchema,
-            }),
-          );
+          try {
+            return failure(
+              await mapCallError({
+                cause,
+                errorMap: router["~orpc"].errorMap,
+                options,
+                procedure: path.join("."),
+                route: router["~orpc"].route,
+                inputSchema: router["~orpc"].inputSchema,
+                outputSchema: router["~orpc"].outputSchema,
+              }),
+            );
+          } catch {
+            // Calls never reject: an error while mapping the failure keeps the original cause.
+            return failure(new ContractClientUnexpectedError({ procedure: path.join("."), cause }));
+          }
         }
       };
     }
