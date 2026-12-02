@@ -26,10 +26,18 @@ import type {
 
 const mockKnockRequestId = "2fVhPwXrQnUxQ9krVnP5a6Z4qXe";
 
-type SetChannelDataResponse = Awaited<ReturnType<Knock["users"]["setChannelData"]>>;
+type ChannelDataResponse = Awaited<ReturnType<Knock["users"]["setChannelData"]>>;
 type WorkflowTriggerResponse = Awaited<ReturnType<Knock["workflows"]["trigger"]>>;
 type TriggerSpy = MockInstance<Knock["workflows"]["trigger"]>;
-type GetChannelDataResponse = Awaited<ReturnType<Knock["users"]["getChannelData"]>>;
+
+/**
+ * Knock declares `ChannelData` as both an API resource class and the response interface, so the
+ * merged type looks like a class instance. The API returns plain JSON, which this mirrors.
+ */
+function channelDataResponse(data: { tokens?: string[] }): ChannelDataResponse {
+  const response: unknown = { data };
+  return response as ChannelDataResponse;
+}
 
 describe(NotificationClient, () => {
   let client: NotificationClient;
@@ -1370,11 +1378,9 @@ describe(NotificationClient, () => {
       const getChannelDataSpy = vi
         .spyOn(provider.users, "getChannelData")
         .mockRejectedValue(createNotFoundError());
-      const setChannelDataSpy = vi.spyOn(provider.users, "setChannelData").mockReturnValue(
-        mockKnockCall({
-          data: { tokens: [mockToken] },
-        } as SetChannelDataResponse),
-      );
+      const setChannelDataSpy = vi
+        .spyOn(provider.users, "setChannelData")
+        .mockReturnValue(mockKnockCall(channelDataResponse({ tokens: [mockToken] })));
 
       const result = await client.appendPushToken({
         channelId: mockChannelId,
@@ -1408,14 +1414,14 @@ describe(NotificationClient, () => {
 
     it("appends push token to existing tokens", async () => {
       const existingTokens = ["existing-token-1", "existing-token-2"];
-      vi.spyOn(provider.users, "getChannelData").mockResolvedValue({
-        data: { tokens: existingTokens },
-      } as GetChannelDataResponse);
-      const setChannelDataSpy = vi.spyOn(provider.users, "setChannelData").mockReturnValue(
-        mockKnockCall({
-          data: { tokens: [...existingTokens, mockToken] },
-        } as SetChannelDataResponse),
+      vi.spyOn(provider.users, "getChannelData").mockResolvedValue(
+        channelDataResponse({ tokens: existingTokens }),
       );
+      const setChannelDataSpy = vi
+        .spyOn(provider.users, "setChannelData")
+        .mockReturnValue(
+          mockKnockCall(channelDataResponse({ tokens: [...existingTokens, mockToken] })),
+        );
 
       const result = await client.appendPushToken({
         channelId: mockChannelId,
@@ -1439,14 +1445,14 @@ describe(NotificationClient, () => {
 
     it("deduplicates tokens when adding existing token", async () => {
       const existingTokens = ["existing-token-1", mockToken];
-      vi.spyOn(provider.users, "getChannelData").mockResolvedValue({
-        data: { tokens: existingTokens },
-      } as GetChannelDataResponse);
-      const setChannelDataSpy = vi.spyOn(provider.users, "setChannelData").mockReturnValue(
-        mockKnockCall({
-          data: { tokens: ["existing-token-1", mockToken] },
-        } as SetChannelDataResponse),
+      vi.spyOn(provider.users, "getChannelData").mockResolvedValue(
+        channelDataResponse({ tokens: existingTokens }),
       );
+      const setChannelDataSpy = vi
+        .spyOn(provider.users, "setChannelData")
+        .mockReturnValue(
+          mockKnockCall(channelDataResponse({ tokens: ["existing-token-1", mockToken] })),
+        );
 
       const result = await client.appendPushToken({
         channelId: mockChannelId,
@@ -1469,14 +1475,10 @@ describe(NotificationClient, () => {
     });
 
     it("handles channel data with no tokens field", async () => {
-      vi.spyOn(provider.users, "getChannelData").mockResolvedValue({
-        data: {},
-      } as GetChannelDataResponse);
-      const setChannelDataSpy = vi.spyOn(provider.users, "setChannelData").mockReturnValue(
-        mockKnockCall({
-          data: { tokens: [mockToken] },
-        } as SetChannelDataResponse),
-      );
+      vi.spyOn(provider.users, "getChannelData").mockResolvedValue(channelDataResponse({}));
+      const setChannelDataSpy = vi
+        .spyOn(provider.users, "setChannelData")
+        .mockReturnValue(mockKnockCall(channelDataResponse({ tokens: [mockToken] })));
 
       const result = await client.appendPushToken({
         channelId: mockChannelId,
@@ -1493,9 +1495,7 @@ describe(NotificationClient, () => {
     it("logs info when no existing channel data found", async () => {
       vi.spyOn(provider.users, "getChannelData").mockRejectedValue(createNotFoundError());
       vi.spyOn(provider.users, "setChannelData").mockReturnValue(
-        mockKnockCall({
-          data: { tokens: [mockToken] },
-        } as SetChannelDataResponse),
+        mockKnockCall(channelDataResponse({ tokens: [mockToken] })),
       );
 
       await client.appendPushToken({
@@ -1562,9 +1562,7 @@ describe(NotificationClient, () => {
     it("does not log sensitive push token in request or response", async () => {
       vi.spyOn(provider.users, "getChannelData").mockRejectedValue(createNotFoundError());
       vi.spyOn(provider.users, "setChannelData").mockReturnValue(
-        mockKnockCall({
-          data: { tokens: [mockToken] },
-        } as SetChannelDataResponse),
+        mockKnockCall(channelDataResponse({ tokens: [mockToken] })),
       );
 
       await client.appendPushToken({
@@ -1588,9 +1586,7 @@ describe(NotificationClient, () => {
     it("handles response with no tokens field", async () => {
       vi.spyOn(provider.users, "getChannelData").mockRejectedValue(createNotFoundError());
       vi.spyOn(provider.users, "setChannelData").mockReturnValue(
-        mockKnockCall({
-          data: {},
-        } as SetChannelDataResponse),
+        mockKnockCall(channelDataResponse({})),
       );
 
       const result = await client.appendPushToken({

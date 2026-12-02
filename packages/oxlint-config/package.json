@@ -25,7 +25,7 @@
   "peerDependencies": {
     "oxlint": ">=1.92.0",
     "oxlint-plugin-react-doctor": ">=0.9.12",
-    "tsrs": ">=0.21.0-ts7.1.0-beta"
+    "tsrs": ">=0.21.0-ts7.1.0-beta || >=7.1.0-beta"
   },
   "peerDependenciesMeta": {
     "oxlint-plugin-react-doctor": {

@@ -25,7 +25,7 @@ custom rules.
 
 Repositories using the `frontend` preset must also install `oxlint-plugin-react-doctor >= 0.9.12`.
 
-Repositories using the `typeAware` preset must also install `tsrs >= 0.21.0-ts7.1.0-beta`, which provides the `tsrs-lint` backend for `oxlint --type-aware`.
+Repositories using the `typeAware` preset must also install `tsrs >= 0.21.0-ts7.1.0-beta` (`tsrs >= 7.1.0-beta.tsrs5` with `oxlint >= 1.95.0`), which provides the `tsrs-lint` backend for `oxlint --type-aware`.
 
 Requires `oxlint >= 1.92.0`: older oxlint versions cannot find the `tsrs-lint` backend, and the config references rules they do not register, which fails config parsing outright.
 
