@@ -19,7 +19,7 @@
     "zod": "3.25.76"
   },
   "devDependencies": {
-    "@nestjs/testing": "11.2.11",
+    "@nestjs/testing": "11.2.12",
     "@types/qs": "6.15.1",
     "@types/supertest": "7.2.1",
     "supertest": "7.3.2",
