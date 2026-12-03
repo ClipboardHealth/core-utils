@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/contract-client",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Typed clients for Clipboard service contracts: ServiceResult calls with consistent contract-validation logs and metrics.",
   "keywords": [
     "contract",
