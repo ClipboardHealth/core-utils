@@ -87,7 +87,7 @@
     "tsconfig-paths": "4.2.0"
   },
   "engines": {
-    "node": "26.13.1",
+    "node": "26.14.0",
     "npm": "~12.2.3"
   },
   "knip": {
