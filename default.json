@@ -251,15 +251,17 @@
       "enabled": false
     },
     {
-      "description": "Terraform CLI versions need compatibility assessment, including version files and tool-version managers. Minor and patch updates automerge like any other once Preflight approves them from the plans their CI ran against existing state.",
+      "description": "Terraform CLI versions need compatibility assessment, including version files and tool-version managers. Minor and patch updates still automerge on green CI like any other. The preflight-review label makes Preflight review them, reading the plans their CI ran against existing state, instead of skipping an update Renovate merges itself, and its Needs a human verdict holds the merge for a person.",
       "matchPackageNames": ["hashicorp/terraform"],
+      "addLabels": ["preflight-review"],
       "prBodyNotes": [
         "Validate Terraform CLI compatibility by running the affected plans against existing state, including plan JSON generation. Skipped plans do not establish compatibility."
       ]
     },
     {
-      "description": "Include existing-state plan guidance on Terraform and Terragrunt updates, including lockfile maintenance. Provider, module and runtime updates automerge under the minor, patch and digest rule: Preflight reads each root's plan from the head's plan job logs and approves only at low risk, and majors stay disabled.",
+      "description": "Include existing-state plan guidance on Terraform and Terragrunt updates, including lockfile maintenance. Provider, module and runtime updates still automerge on green CI under the minor, patch and digest rule, and majors stay disabled. The preflight-review label makes Preflight review them, reading each root's plan from the head's plan job logs, instead of skipping an update Renovate merges itself, and its Needs a human verdict holds the merge for a person. addLabels merges with the top-level renovate label.",
       "matchManagers": ["terraform", "terragrunt", "terraform-version"],
+      "addLabels": ["preflight-review"],
       "prBodyNotes": [
         "Validate the resolved versions and migration requirements, then run the affected Terraform plans against existing state, including plan JSON generation. Skipped plans do not establish compatibility."
       ]
