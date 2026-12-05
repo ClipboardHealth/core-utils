@@ -151,24 +151,36 @@ export class ContractClientUnexpectedError extends ServiceError {
   }
 }
 
-type ErrorBody<TConfig> = TConfig extends { data: infer TSchema extends AnySchema }
+type ErrorBodyFromSchema<TSchema> = TSchema extends AnySchema
   ? TSchema extends CustomErrorBodySchema<infer TBodySchema>
     ? z.output<TBodySchema>
     : InferSchemaOutput<TSchema>
   : InferSchemaOutput<typeof apiErrors>;
 
-type ErrorStatus<TKey, TConfig> = TConfig extends { status: infer TStatus extends number }
+type ErrorBody<TConfig> = "data" extends keyof TConfig
+  ? ErrorBodyFromSchema<TConfig["data"]>
+  : InferSchemaOutput<typeof apiErrors>;
+
+type DefaultErrorStatus<TKey> = TKey extends keyof typeof COMMON_ORPC_ERROR_DEFS
+  ? (typeof COMMON_ORPC_ERROR_DEFS)[TKey]["status"]
+  : 500;
+
+type ErrorStatusFromConfig<TKey, TStatus> = TStatus extends number
   ? TStatus
-  : TKey extends keyof typeof COMMON_ORPC_ERROR_DEFS
-    ? (typeof COMMON_ORPC_ERROR_DEFS)[TKey]["status"]
-    : 500;
+  : DefaultErrorStatus<TKey>;
+
+type ErrorStatus<TKey, TConfig> = "status" extends keyof TConfig
+  ? ErrorStatusFromConfig<TKey, TConfig["status"]>
+  : DefaultErrorStatus<TKey>;
+
+type DeclaredHttpErrorFromConfig<TKey, TConfig> = TConfig extends undefined
+  ? never
+  : ContractClientHttpError<ErrorBody<TConfig>, ErrorStatus<TKey, TConfig>>;
 
 export type DeclaredHttpError<TErrorMap extends ErrorMap> = string extends keyof TErrorMap
   ? ContractClientHttpError
   : {
-      [K in keyof TErrorMap]-?: TErrorMap[K] extends undefined
-        ? never
-        : ContractClientHttpError<ErrorBody<TErrorMap[K]>, ErrorStatus<K, TErrorMap[K]>>;
+      [K in keyof TErrorMap]-?: DeclaredHttpErrorFromConfig<K, TErrorMap[K]>;
     }[keyof TErrorMap];
 
 export type ContractClientError<TErrorMap extends ErrorMap = ErrorMap> =

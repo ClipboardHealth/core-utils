@@ -1,5 +1,6 @@
 import { type ClientContext } from "@orpc/client";
 import { type StandardLinkClientInterceptorOptions } from "@orpc/client/standard";
+import { ValidationError } from "@orpc/contract";
 import { type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
 
 type ClientInterceptor<TContext extends ClientContext> = NonNullable<
@@ -67,4 +68,26 @@ export function findDownstreamHttpError(cause: unknown): DownstreamHttpError | u
     return cause.cause;
   }
   return undefined;
+}
+
+/** Removes internal response data while retaining caller-owned error context. */
+export function sanitizeResponseCause(cause: unknown): unknown {
+  const wrappers: Error[] = [];
+  const seen = new Set<Error>();
+  let current = cause;
+  while (current instanceof Error && !seen.has(current)) {
+    if (current instanceof DownstreamHttpError || current instanceof ValidationError) {
+      let sanitized: unknown;
+      for (const wrapper of wrappers.toReversed()) {
+        const descriptors = Object.getOwnPropertyDescriptors(wrapper);
+        descriptors["cause"] = { value: sanitized, configurable: true, writable: true };
+        sanitized = Object.create(Reflect.getPrototypeOf(wrapper), descriptors);
+      }
+      return sanitized;
+    }
+    seen.add(current);
+    wrappers.push(current);
+    current = current.cause;
+  }
+  return cause;
 }

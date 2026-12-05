@@ -25,7 +25,11 @@ import {
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
 } from "../telemetry";
 
-import { findDownstreamHttpError, type DownstreamHttpError } from "./preserveHttpError";
+import {
+  findDownstreamHttpError,
+  sanitizeResponseCause,
+  type DownstreamHttpError,
+} from "./preserveHttpError";
 import { sanitizeIssue } from "./sanitizeIssue";
 
 type ErrorOptions = Pick<ContractClientOptions, "logger" | "metrics">;
@@ -40,7 +44,7 @@ export async function mapCallError(parameters: {
   outputSchema: unknown;
 }): Promise<ContractClientError> {
   const { cause, procedure } = parameters;
-  const call = { procedure, cause };
+  const call = { procedure, cause: sanitizeResponseCause(cause) };
   const requestValidation =
     cause instanceof ORPCError &&
     cause.code === "BAD_REQUEST" &&
@@ -58,7 +62,11 @@ export async function mapCallError(parameters: {
   const httpError = findDownstreamHttpError(cause);
   const reason = toTransportReason(httpError?.cause ?? cause);
   if (isDefined(reason)) {
-    return new ContractClientTransportError({ ...call, reason });
+    return new ContractClientTransportError({
+      ...call,
+      cause: httpError?.cause ?? call.cause,
+      reason,
+    });
   }
   if (isDefined(httpError)) {
     return await validateHttpError({ ...parameters, httpError });
@@ -91,7 +99,7 @@ function toTransportReason(cause: unknown): ContractClientTransportError["reason
 async function validateHttpError(
   parameters: Parameters<typeof mapCallError>[0] & { httpError: DownstreamHttpError },
 ): Promise<ContractClientError> {
-  const { httpError, errorMap, procedure, cause } = parameters;
+  const { httpError, errorMap, procedure } = parameters;
   const declaredSchemas = Object.entries(errorMap)
     .filter(([code, config]) =>
       isNil(config) ? false : fallbackORPCErrorStatus(code, config.status) === httpError.status,
@@ -116,7 +124,7 @@ async function validateHttpError(
     }
     return new ContractClientUndeclaredStatusError({
       procedure,
-      cause,
+      cause: undefined,
       downstreamStatus: httpError.status,
       headers: httpError.headers,
     });
@@ -150,7 +158,7 @@ async function validateHttpError(
     if (result.issues === undefined) {
       return new ContractClientHttpError({
         procedure,
-        cause,
+        cause: undefined,
         downstreamStatus: httpError.status,
         headers: httpError.headers,
         body: result.value,
@@ -178,7 +186,7 @@ function createValidationError(parameters: {
   requestValidation: boolean;
 }): ContractClientRequestValidationError | ContractClientResponseValidationError {
   const { cause, options, procedure, issues, requestValidation, status } = parameters;
-  const call = { procedure, cause };
+  const call = { procedure, cause: requestValidation ? cause : undefined };
   const tags = {
     ...routeTags(parameters),
     ...(isNil(status) ? {} : { status: String(status) }),

@@ -13,7 +13,11 @@ import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch
 
 import { type ContractClientError, ContractClientUnexpectedError } from "./contractClientError";
 import { mapCallError } from "./internal/mapCallError";
-import { decodeHttpError, preserveHttpError } from "./internal/preserveHttpError";
+import {
+  decodeHttpError,
+  preserveHttpError,
+  sanitizeResponseCause,
+} from "./internal/preserveHttpError";
 
 // oxlint-disable-next-line typescript/no-generated-empty-object-type -- This is oRPC's exact default context, preserving its optional context and options types.
 type DefaultContext = Record<never, never>;
@@ -89,8 +93,12 @@ export function createContractClient<
               }),
             );
           } catch {
-            // Calls never reject: an error while mapping the failure keeps the original cause.
-            return failure(new ContractClientUnexpectedError({ procedure: path.join("."), cause }));
+            return failure(
+              new ContractClientUnexpectedError({
+                procedure: path.join("."),
+                cause: sanitizeResponseCause(cause),
+              }),
+            );
           }
         }
       };

@@ -119,7 +119,192 @@ function setupCustomError() {
   return { client, fetch, logger, metrics, bodySchema };
 }
 
+function expectGraphToExclude(value: unknown, sentinel: string) {
+  const pending = [value];
+  const seen = new Set<unknown>();
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (typeof current === "string") {
+      expect(current).not.toContain(sentinel);
+    } else if (typeof current === "object" && current !== null && !seen.has(current)) {
+      seen.add(current);
+      for (const key of Reflect.ownKeys(current)) {
+        if (typeof key === "string") {
+          expect(key).not.toContain(sentinel);
+        }
+        pending.push(Reflect.get(current, key));
+      }
+    }
+  }
+}
+
 describe(createContractClient, () => {
+  it.each([200, 302, 422, 500])(
+    "omits rejected response data throughout HTTP %i validation failures",
+    async (status) => {
+      const sentinel = "RAW_RESPONSE_SENTINEL";
+      const { fetch, logger, metrics } = setup();
+      const schema = z.object({ payload: z.number() });
+      const client = createContractClient(
+        oc
+          .output(schema)
+          .errors({ CUSTOM: { status: status >= 400 ? status : 422, data: schema } }),
+        { url: "https://example.com", logger, metrics },
+      );
+      fetch.mockResolvedValue(
+        Response.json({ payload: sentinel, [sentinel]: sentinel }, { status }),
+      );
+      const result = await client();
+      expect(isFailure(result) && result.error).toMatchObject({
+        _tag: "responseValidation",
+        downstreamStatus: status >= 400 ? status : undefined,
+        cause: undefined,
+      });
+      expectGraphToExclude(
+        [result, logger.error.mock.calls, metrics.increment.mock.calls],
+        sentinel,
+      );
+    },
+  );
+
+  it.each([422, 500])(
+    "exposes only schema-parsed response data for matched HTTP %i",
+    async (status) => {
+      const sentinel = "RAW_RESPONSE_SENTINEL";
+      const { fetch, logger, metrics } = setup();
+      const schema = z.object({ payload: z.string().transform(() => "parsed") });
+      const client = createContractClient(oc.errors({ CUSTOM: { status, data: schema } }), {
+        url: "https://example.com",
+        logger,
+        metrics,
+      });
+      fetch.mockResolvedValue(Response.json({ payload: sentinel, rejected: sentinel }, { status }));
+      const result = await client();
+      expect(isFailure(result) && result.error).toMatchObject({
+        _tag: "http",
+        downstreamStatus: status,
+        body: { payload: "parsed" },
+        cause: undefined,
+      });
+      expectGraphToExclude(
+        [result, logger.error.mock.calls, metrics.increment.mock.calls],
+        sentinel,
+      );
+    },
+  );
+
+  it.each([200, 302, 422, 500, 599])(
+    "omits raw HTTP %i parser diagnostics from the entire returned graph",
+    async (status) => {
+      const sentinel = "RAW_PARSE_SENTINEL";
+      const { fetch, logger, metrics } = setup();
+      const client = createContractClient(
+        oc.output(z.string()).errors({ CUSTOM: { status: 422 as const, data: z.string() } }),
+        { url: "https://example.com", logger, metrics },
+      );
+      fetch.mockResolvedValue(
+        new Response(sentinel, {
+          status,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      const result = await client();
+      expect(isFailure(result) && result.error._tag).toBe(
+        status >= 500 ? "undeclaredStatus" : "responseValidation",
+      );
+      expectGraphToExclude(
+        [result, logger.error.mock.calls, logger.warn.mock.calls, metrics.increment.mock.calls],
+        sentinel,
+      );
+    },
+  );
+
+  it.each([422, 500])(
+    "omits undeclared HTTP %i bodies from all returned properties",
+    async (status) => {
+      const sentinel = "RAW_RESPONSE_SENTINEL";
+      const { fetch, logger, metrics } = setup();
+      const client = createContractClient(oc, { url: "https://example.com", logger, metrics });
+      fetch.mockResolvedValue(Response.json({ [sentinel]: sentinel }, { status }));
+      const result = await client();
+      expect(isFailure(result) && result.error._tag).toBe("undeclaredStatus");
+      expectGraphToExclude(
+        [result, logger.warn.mock.calls, metrics.increment.mock.calls],
+        sentinel,
+      );
+    },
+  );
+
+  it("retains interceptor context while omitting its internal HTTP cause", async () => {
+    const sentinel = "RAW_RESPONSE_SENTINEL";
+    const { client, fetch } = setup({
+      link: {
+        interceptors: [
+          async ({ next }) => {
+            try {
+              return await next();
+            } catch (cause) {
+              throw new Error("caller interceptor failed", { cause });
+            }
+          },
+        ],
+      },
+    });
+    fetch.mockResolvedValue(Response.json({ payload: sentinel }, { status: 404 }));
+    const result = await client.workers.get(INPUT);
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "unexpected",
+      cause: { message: "caller interceptor failed", cause: undefined },
+    });
+    expectGraphToExclude(result, sentinel);
+  });
+
+  it.each([
+    { status: 422, hasData: true },
+    { status: 422, hasData: false },
+    { status: 500, hasData: true },
+    { status: 500, hasData: false },
+  ])(
+    "keeps optional error-map fields sound for $status (data: $hasData)",
+    async ({ status, hasData }) => {
+      const { fetch, logger } = setup();
+      const data = z.string();
+      const errorMap: { CUSTOM?: { status?: 422; data?: typeof data } } = {
+        CUSTOM: { ...(status === 422 ? { status: 422 } : {}), ...(hasData ? { data } : {}) },
+      };
+      const client = createContractClient(oc.errors(errorMap), {
+        url: "https://example.com",
+        logger,
+      });
+      fetch.mockResolvedValue(Response.json(hasData ? "parsed string" : ERROR_BODY, { status }));
+      const result = await client();
+      if (!isFailure(result) || result.error._tag !== "http") {
+        throw new Error("Expected declared HTTP failure");
+      }
+      expectTypeOf(result.error.downstreamStatus).toEqualTypeOf<422 | 500>();
+      expectTypeOf(result.error.body).toEqualTypeOf<string | z.output<typeof apiErrors>>();
+      expect(result.error.downstreamStatus).toBe(status);
+      expect(result.error.body).toEqual(hasData ? "parsed string" : ERROR_BODY);
+
+      type KnownCode = Extract<
+        ContractClientError<{ NOT_FOUND?: { status?: 422; data?: typeof data } }>,
+        { _tag: "http" }
+      >;
+      expectTypeOf<KnownCode["downstreamStatus"]>().toEqualTypeOf<404 | 422>();
+      expectTypeOf<KnownCode["body"]>().toEqualTypeOf<string | z.output<typeof apiErrors>>();
+      type RequiredData = Extract<
+        ContractClientError<{ CUSTOM: { status?: 422; data: typeof data } }>,
+        { _tag: "http" }
+      >;
+      expectTypeOf<RequiredData["body"]>().toBeString();
+      type RequiredStatus = Extract<
+        ContractClientError<{ CUSTOM: { status: 422; data?: typeof data } }>,
+        { _tag: "http" }
+      >;
+      expectTypeOf<RequiredStatus["downstreamStatus"]>().toEqualTypeOf<422>();
+    },
+  );
+
   it("returns parsed output and sends detailed params, query, async headers and signal", async () => {
     const { client, fetch } = setup({ headers: async () => ({ authorization: "token" }) });
     const controller = new AbortController();
@@ -249,7 +434,7 @@ describe(createContractClient, () => {
         issues: [{ code }],
       });
       expect(result.error.message).toBe(`[${code}]: workers.get responded with ${status}`);
-      expect(result.error.cause).toBeInstanceOf(Error);
+      expect(result.error.cause).toBeUndefined();
       expect(logger.error).not.toHaveBeenCalled();
       expect(metrics.increment).not.toHaveBeenCalled();
     },
@@ -515,9 +700,13 @@ describe(createContractClient, () => {
       const result = await client.workers.get(INPUT);
       expect(isFailure(result) && result.error).toMatchObject({
         _tag: "unexpected",
-        cause: replacement,
+        cause: { message: replacement?.message },
       });
-      expect(isFailure(result) && result.error.cause).toBe(replacement);
+      if (wrap) {
+        expect(isFailure(result) && result.error.cause).not.toBe(replacement);
+      } else {
+        expect(isFailure(result) && result.error.cause).toBe(replacement);
+      }
     },
   );
 
@@ -546,7 +735,7 @@ describe(createContractClient, () => {
     const result = await client.workers.get(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "unexpected",
-      cause: replacement,
+      cause: { message: replacement?.message },
     });
   });
 
@@ -607,7 +796,7 @@ describe(createContractClient, () => {
     const result = await client.workers.get(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "unexpected",
-      cause: replacement,
+      cause: { message: replacement?.message },
     });
   });
 
@@ -801,7 +990,7 @@ describe(createContractClient, () => {
       downstreamStatus: 404,
       body: { at: new Date("2026-01-02T03:04:05.000Z") },
       headers: { "x-request-id": "request-123" },
-      cause: expect.any(DownstreamHttpError),
+      cause: undefined,
     });
     expect(text).toHaveBeenCalledOnce();
     expect(deserialize).toHaveBeenCalledOnce();
@@ -1092,6 +1281,7 @@ describe(createContractClient, () => {
   });
 
   it("returns unexpected when mapping a failure throws", async () => {
+    const sentinel = "RAW_RESPONSE_SENTINEL";
     const { fetch, logger } = setup();
     const contract = CONTRACT.workers.get.errors({});
     Object.defineProperty(contract["~orpc"], "errorMap", {
@@ -1105,14 +1295,11 @@ describe(createContractClient, () => {
       ),
     });
     const client = createContractClient(contract, { url: "https://example.com", logger });
-    fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
+    fetch.mockResolvedValue(Response.json({ rejected: sentinel }, { status: 404 }));
     const result = await client(INPUT);
     expect(isFailure(result) && result.error._tag).toBe("unexpected");
-    expect(isFailure(result) && result.error.cause).toBeInstanceOf(DownstreamHttpError);
-    expect(isFailure(result) && result.error.cause).toMatchObject({
-      status: 404,
-      body: ERROR_BODY,
-    });
+    expect(isFailure(result) && result.error.cause).toBeUndefined();
+    expectGraphToExclude(result, sentinel);
   });
 
   it.each([{ NOT_FOUND: { status: 404 } }])(
@@ -1535,7 +1722,7 @@ describe(createContractClient, () => {
       throw new Error("Expected failure");
     }
     expect(result.error).toBeInstanceOf(ContractClientResponseValidationError);
-    expect(result.error.cause).toBeInstanceOf(ValidationError);
+    expect(result.error.cause).toBeUndefined();
     const issues = [
       { code: "invalid_date", path: "createdAt" },
       { code: "invalid_type", path: "name" },
@@ -1614,7 +1801,7 @@ describe(createContractClient, () => {
       expect(isFailure(result) && result.error).toMatchObject({
         _tag: "transport",
         reason,
-        cause: { cause: { cause: wrapped ? { cause: signal.reason } : signal.reason } },
+        cause: wrapped ? { cause: signal.reason } : signal.reason,
       });
       expect(text).toHaveBeenCalledOnce();
       expect(logger.error).not.toHaveBeenCalled();

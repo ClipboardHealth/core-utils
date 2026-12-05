@@ -20,6 +20,12 @@
 - Received 3xx responses now pass through success decoding and validation. Valid bodies
   return `success(output)`; mismatches return response-validation failures. Redirect
   bodies are no longer cancelled without validation.
+- HTTP and response-validation failures no longer retain internal response causes, including
+  raw decoded bodies, validation inputs and parser diagnostics. Matched HTTP errors expose
+  only their schema-parsed body. Caller interceptor errors retain their context with any
+  nested internal response causes removed; transport failures retain their original cause.
+- Optional error-map `status` and `data` fields include their runtime fallback possibilities
+  in the HTTP error type: the code's default status and `apiErrors`, respectively.
 
 The repository's independent Nx release workflow derives the next package version from
 conventional commits. This change uses a breaking conventional commit; no version is
