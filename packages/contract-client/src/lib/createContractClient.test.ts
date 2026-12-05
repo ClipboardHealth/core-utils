@@ -17,6 +17,12 @@ import {
   type ContractClientError,
   type ContractClientOptions,
   ContractClientHttpError,
+  ContractClientUndeclaredStatusError,
+  isContractClientUndeclaredStatusError,
+  ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+  ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_METRIC,
+  ORPC_CLIENT_UNDECLARED_ERROR_STATUS_LOG_MESSAGE,
+  ORPC_CLIENT_UNDECLARED_ERROR_STATUS_METRIC,
   ContractClientRequestValidationError,
   ContractClientResponseValidationError,
   ContractClientTransportError,
@@ -41,7 +47,17 @@ const CONTRACT = {
           query: z.object({ limit: z.number().int() }),
         }),
       )
-      .output(OUTPUT),
+      .output(OUTPUT)
+      .errors({
+        BAD_REQUEST: {},
+        UNAUTHORIZED: {},
+        FORBIDDEN: {},
+        NOT_FOUND: {},
+        CONFLICT: {},
+        UNPROCESSABLE_CONTENT: {},
+        TOO_MANY_REQUESTS: {},
+        SERVICE_UNAVAILABLE: {},
+      }),
   },
   optional: oc
     .route({ method: "GET", path: "/optional" })
@@ -68,7 +84,7 @@ afterEach(() => {
 function setup(options: Partial<ContractClientOptions> = {}) {
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json(BODY));
   vi.stubGlobal("fetch", fetch);
-  const logger = { error: vi.fn() };
+  const logger = { error: vi.fn(), warn: vi.fn() };
   const metrics = { increment: vi.fn() };
   const client = createContractClient(CONTRACT, {
     url: "https://example.com",
@@ -181,7 +197,7 @@ describe(createContractClient, () => {
     expectTypeOf<Awaited<ReturnType<typeof client.workers.get>>>().toEqualTypeOf<
       ServiceResult<
         { name: string; createdAt: Date },
-        ContractClientError<z.output<typeof apiErrors> | undefined>
+        ContractClientError<(typeof CONTRACT.workers.get)["~orpc"]["errorMap"]>
       >
     >();
     expectTypeOf<
@@ -217,7 +233,7 @@ describe(createContractClient, () => {
       }
       expect(result.error).toBeInstanceOf(ContractClientHttpError);
       if (result.error._tag === "http") {
-        expectTypeOf(result.error.body).toEqualTypeOf<z.output<typeof apiErrors> | undefined>();
+        expectTypeOf(result.error.body).toEqualTypeOf<z.output<typeof apiErrors>>();
         const firstError = result.error.body?.errors[0];
         expectTypeOf(firstError).toEqualTypeOf<
           z.output<typeof apiErrors>["errors"][number] | undefined
@@ -256,13 +272,13 @@ describe(createContractClient, () => {
         validationIssues: issues,
       });
       expect(logger.error).toHaveBeenCalledExactlyOnceWith(
-        ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+        ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
         { ...TAGS, logContext: "ContractClient", issues, status },
       );
       expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
-        ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+        ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_METRIC,
         1,
-        TAGS,
+        { ...TAGS, status: String(status) },
       );
     },
   );
@@ -293,7 +309,6 @@ describe(createContractClient, () => {
       {
         ...TAGS,
         logContext: "ContractClient",
-        status: 200,
         issues: [{ path: "", code: "unparseable_body" }],
       },
     );
@@ -438,7 +453,7 @@ describe(createContractClient, () => {
     const { fetch } = setup();
     const client = createContractClient<typeof CONTRACT, CallContext>(CONTRACT, {
       url: "https://example.com",
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), warn: vi.fn() },
       link: { adapterInterceptors: [adapterInterceptor] },
     });
     expect(await client.workers.get(INPUT, { context })).toHaveProperty("value");
@@ -453,7 +468,7 @@ describe(createContractClient, () => {
     fetch.mockResolvedValue(response);
     const client = createContractClient<typeof CONTRACT, typeof context>(CONTRACT, {
       url: "https://example.com",
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), warn: vi.fn() },
       link: {
         adapterInterceptors: [
           async ({ context: received, next }) => {
@@ -832,7 +847,7 @@ describe(createContractClient, () => {
       throw new Error("Expected HTTP failure");
     }
     expectTypeOf(result.error.body).toEqualTypeOf<
-      z.output<typeof bodySchema> | z.output<typeof apiErrors> | undefined
+      z.output<typeof bodySchema> | z.output<typeof apiErrors>
     >();
     expectTypeOf<Extract<typeof result.error.body, CustomErrorResponse>>().toBeNever();
     expect(result.error).toMatchObject({
@@ -872,13 +887,13 @@ describe(createContractClient, () => {
     });
     const tags = { method: "GET", path: "/workers/{workerId}", procedure: "" };
     expect(logger.error).toHaveBeenCalledExactlyOnceWith(
-      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+      ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
       { ...tags, logContext: "ContractClient", issues, status: 422 },
     );
     expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
-      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+      ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_METRIC,
       1,
-      tags,
+      { ...tags, status: "422" },
     );
   });
 
@@ -910,7 +925,7 @@ describe(createContractClient, () => {
       throw new Error("Expected HTTP failure");
     }
     expectTypeOf(result.error.body).toEqualTypeOf<
-      z.output<typeof bodySchema> | z.output<typeof apiErrors> | undefined
+      z.output<typeof bodySchema> | z.output<typeof apiErrors>
     >();
     expectTypeOf<z.output<typeof bodySchema>["message"]>().toBeNumber();
     expect(result.error.body).toEqual({ message: 7, errors: [] });
@@ -930,12 +945,16 @@ describe(createContractClient, () => {
       },
     };
     const client = createContractClient(contract, { url: "https://example.com", logger });
-    type Body = z.output<typeof apiErrors> | { retryAt: Date } | undefined;
+    type Body = z.output<typeof apiErrors> | { retryAt: Date };
     expectTypeOf<Awaited<ReturnType<typeof client.workers.get>>>().toEqualTypeOf<
-      ServiceResult<{ name: string; createdAt: Date }, ContractClientError<Body>>
+      ServiceResult<
+        { name: string; createdAt: Date },
+        ContractClientError<(typeof contract.workers.get)["~orpc"]["errorMap"]>
+      >
     >();
     expectTypeOf<Awaited<ReturnType<typeof client.workers.optional>>>().toEqualTypeOf<
-      ServiceResult<string, ContractClientError<z.output<typeof apiErrors> | undefined>>
+      // oxlint-disable-next-line typescript/no-generated-empty-object-type -- This procedure intentionally declares no errors.
+      ServiceResult<string, ContractClientError<Record<never, never>>>
     >();
     expectTypeOf<Parameters<typeof client.workers.get>>().toEqualTypeOf<
       Parameters<ContractRouterClient<typeof contract>["workers"]["get"]>
@@ -952,6 +971,7 @@ describe(createContractClient, () => {
             expectTypeOf(error.body).toEqualTypeOf<Body>();
             return "http";
           },
+          undeclaredStatus: () => "undeclared",
           requestValidation: () => "request",
           responseValidation: () => "response",
           transport: () => "transport",
@@ -973,16 +993,18 @@ describe(createContractClient, () => {
     const issues = [{ path: "errors", code: "invalid_type" }];
     expect(isFailure(result) && result.error).toMatchObject({
       _tag: "responseValidation",
+      downstreamStatus: 404,
       validationIssues: issues,
     });
+    expect(isFailure(result) && result.error).not.toHaveProperty("body");
     expect(logger.error).toHaveBeenCalledExactlyOnceWith(
-      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+      ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
       { ...TAGS, logContext: "ContractClient", issues, status: 404 },
     );
     expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
-      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+      ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_METRIC,
       1,
-      TAGS,
+      { ...TAGS, status: "404" },
     );
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain("private value");
   });
@@ -1093,7 +1115,7 @@ describe(createContractClient, () => {
     });
   });
 
-  it.each([{}, { NOT_FOUND: { status: 404 } }])(
+  it.each([{ NOT_FOUND: { status: 404 } }])(
     "falls back to apiErrors when declared data is absent: %o",
     async (errorMap) => {
       const { fetch, logger } = setup();
@@ -1104,7 +1126,9 @@ describe(createContractClient, () => {
       expectTypeOf<Awaited<ReturnType<typeof client>>>().toEqualTypeOf<
         ServiceResult<
           { name: string; createdAt: Date },
-          ContractClientError<z.output<typeof apiErrors> | undefined>
+          ContractClientError<
+            ReturnType<typeof CONTRACT.workers.get.errors<typeof errorMap>>["~orpc"]["errorMap"]
+          >
         >
       >();
       fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
@@ -1117,9 +1141,123 @@ describe(createContractClient, () => {
     },
   );
 
+  it.each([
+    { status: 404, body: JSON.stringify(ERROR_BODY), contentType: "application/json" },
+    { status: 422, body: '{"message":"private patient"}', contentType: "application/json" },
+    { status: 503, body: "{", contentType: "application/json" },
+    { status: 599, body: "private patient", contentType: "text/plain" },
+  ])(
+    "returns only status and headers for undeclared HTTP $status",
+    async ({ status, body, contentType }) => {
+      const { fetch, logger, metrics } = setup();
+      const client = createContractClient(
+        { workers: { get: oc.route({ method: "GET", path: "/workers/{workerId}" }) } },
+        {
+          url: "https://example.com",
+          logger,
+          metrics,
+        },
+      );
+      fetch.mockResolvedValue(
+        new Response(body, {
+          status,
+          headers: { "content-type": contentType, "retry-after": "10" },
+        }),
+      );
+      const result = await client.workers.get({ workerId: "worker-123" });
+      if (!isFailure(result) || result.error._tag !== "undeclaredStatus") {
+        throw new Error("Expected undeclared status failure");
+      }
+      expectTypeOf<
+        "body" extends keyof typeof result.error ? true : false
+      >().toEqualTypeOf<false>();
+      expect(result.error).toBeInstanceOf(ContractClientUndeclaredStatusError);
+      expect(isContractClientUndeclaredStatusError(result.error)).toBe(true);
+      expect(isContractClientUndeclaredStatusError(new Error())).toBe(false);
+      expect(result.error).not.toHaveProperty("body");
+      expect(result.error).toMatchObject({
+        downstreamStatus: status,
+        headers: { "retry-after": "10" },
+      });
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+        ORPC_CLIENT_UNDECLARED_ERROR_STATUS_LOG_MESSAGE,
+        { ...TAGS, status, logContext: "ContractClient" },
+      );
+      expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
+        ORPC_CLIENT_UNDECLARED_ERROR_STATUS_METRIC,
+        1,
+        { ...TAGS, status: String(status) },
+      );
+      expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(
+        /private patient|private response|error-123/,
+      );
+    },
+  );
+
+  it("preserves undeclared status when warn and metrics throw", async () => {
+    const { fetch, logger, metrics } = setup();
+    logger.warn.mockImplementation(() => {
+      throw new Error("logger failure");
+    });
+    metrics.increment.mockImplementation(() => {
+      throw new Error("metric failure");
+    });
+    const client = createContractClient(oc, { url: "https://example.com", logger, metrics });
+    fetch.mockResolvedValue(Response.json({}, { status: 404 }));
+    const result = await client();
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "undeclaredStatus",
+      downstreamStatus: 404,
+    });
+  });
+
+  it.each([404, 409, 410, 500])(
+    "narrows declared error bodies by status %i including oRPC defaults and shared statuses",
+    async (status) => {
+      const { fetch, logger } = setup();
+      const contract = oc.errors({
+        NOT_FOUND: { data: z.object({ missing: z.string() }) },
+        CONFLICT: { data: z.object({ first: z.string() }) },
+        SECOND: { status: 409 as const, data: z.object({ second: z.coerce.date() }) },
+        GONE: { status: 410 as const },
+        CUSTOM_DEFAULT: { data: z.object({ retry: z.boolean() }) },
+      });
+      const client = createContractClient(contract, { url: "https://example.com", logger });
+      const body =
+        status === 404
+          ? { missing: "worker" }
+          : status === 409
+            ? { second: "2026-01-02" }
+            : status === 410
+              ? ERROR_BODY
+              : { retry: true };
+      fetch.mockResolvedValue(Response.json(body, { status }));
+      const result = await client();
+      if (!isFailure(result) || result.error._tag !== "http") {
+        throw new Error("Expected declared HTTP failure");
+      }
+      const error = result.error;
+      if (error.downstreamStatus === 404) {
+        expectTypeOf(error.body).toEqualTypeOf<{ missing: string }>();
+        expect(error.body).toEqual(body);
+      } else if (error.downstreamStatus === 409) {
+        expectTypeOf(error.body).toEqualTypeOf<{ first: string } | { second: Date }>();
+        expect(error.body).toEqual({ second: new Date("2026-01-02") });
+      } else if (error.downstreamStatus === 410) {
+        expectTypeOf(error.body).toEqualTypeOf<z.output<typeof apiErrors>>();
+        expect(error.body).toEqual(body);
+      } else {
+        expectTypeOf(error.downstreamStatus).toEqualTypeOf<500>();
+        expectTypeOf(error.body).toEqualTypeOf<{ retry: boolean }>();
+        expect(error.body).toEqual(body);
+      }
+    },
+  );
+
   it("ignores undefined entries in a procedure's error map", async () => {
     const { fetch, logger } = setup();
-    const contract = CONTRACT.workers.get.errors({});
+    const contract = oc.route({ method: "GET", path: "/workers" }).input(z.unknown());
     Object.defineProperty(contract["~orpc"].errorMap, "NOT_FOUND", {
       value: undefined,
       enumerable: true,
@@ -1128,22 +1266,20 @@ describe(createContractClient, () => {
     fetch.mockResolvedValue(Response.json(ERROR_BODY, { status: 404 }));
     const result = await client(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
+      _tag: "undeclaredStatus",
       downstreamStatus: 404,
-      body: ERROR_BODY,
     });
   });
 
   it("ignores error declarations for a different HTTP status", async () => {
     const { client, fetch } = setupDeclaredError();
     fetch.mockResolvedValue(
-      Response.json(ERROR_BODY, { status: 503, headers: { "retry-after": "15" } }),
+      Response.json(ERROR_BODY, { status: 502, headers: { "retry-after": "15" } }),
     );
     const result = await client(INPUT);
     expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 503,
-      body: ERROR_BODY,
+      _tag: "undeclaredStatus",
+      downstreamStatus: 502,
       headers: { "retry-after": "15" },
     });
   });
@@ -1198,108 +1334,38 @@ describe(createContractClient, () => {
     expect(isFailure(result) && result.error._tag).toBe("responseValidation");
   });
 
-  it("rejects redirects without reading their schema-valid body and accepts the same body on 200", async () => {
-    const { client, fetch, logger, metrics } = setup();
-    const response = Response.json(BODY, { status: 302, headers: { location: "/login" } });
-    const text = vi.spyOn(response, "text");
-    const formData = vi.spyOn(response, "formData");
-    const clone = vi.spyOn(response, "clone");
-    if (response.body === null) {
-      throw new Error("Expected a response body");
-    }
-    const cancel = vi.spyOn(response.body, "cancel");
-    fetch.mockResolvedValueOnce(response);
-    const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 302,
-      headers: { location: "/login" },
-      body: undefined,
-    });
-    expect(text).not.toHaveBeenCalled();
-    expect(formData).not.toHaveBeenCalled();
-    expect(clone).not.toHaveBeenCalled();
-    expect(cancel).toHaveBeenCalledOnce();
-    expect(response.bodyUsed).toBe(true);
-    expect(await client.workers.get(INPUT)).toEqual(
-      success({ ...BODY, createdAt: new Date(BODY.createdAt) }),
-    );
-    expect(logger.error).not.toHaveBeenCalled();
-    expect(metrics.increment).not.toHaveBeenCalled();
-  });
-
-  it("returns a redirect without waiting for body cancellation to settle", async () => {
-    const { client, fetch } = setup();
-    const response = new Response("redirect body", {
-      status: 302,
-      headers: { location: "/login" },
-    });
-    if (response.body === null) {
-      throw new Error("Expected a response body");
-    }
-    const cancel = vi.spyOn(response.body, "cancel").mockReturnValue(
-      new Promise<void>(() => {
-        // Never settles, as when a caller holds a clone of the stream.
-      }),
-    );
-    fetch.mockResolvedValue(response);
-    const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 302,
-    });
-    expect(cancel).toHaveBeenCalledOnce();
-  });
-
-  it("lets a caller adapter see the redirect before cancellation, ignoring cancellation rejection", async () => {
-    const response = new Response("redirect body", {
-      status: 307,
-      headers: { location: "/login" },
-    });
-    if (response.body === null) {
-      throw new Error("Expected a response body");
-    }
-    const cancel = vi.spyOn(response.body, "cancel").mockRejectedValue(new Error("cancel failed"));
-    const adapterInterceptors: NonNullable<
-      NonNullable<ContractClientOptions["link"]>["adapterInterceptors"]
-    > = [
-      async ({ next }) => {
-        const received = await next();
-        expect(received).toBe(response);
-        expect(received.status).toBe(307);
-        expect(cancel).not.toHaveBeenCalled();
-        return received;
-      },
-    ];
-    const { client, fetch, logger, metrics } = setup({ link: { adapterInterceptors } });
-    fetch.mockResolvedValue(response);
-    const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 307,
-      headers: { location: "/login" },
-      body: undefined,
-    });
-    expect(cancel).toHaveBeenCalledOnce();
-    expect(adapterInterceptors).toHaveLength(1);
-    expect(logger.error).not.toHaveBeenCalled();
-    expect(metrics.increment).not.toHaveBeenCalled();
-  });
-
-  it("preserves repeated redirect headers in the standard HTTP error shape", async () => {
-    const { client, fetch } = setup();
-    const headers = new Headers();
-    headers.append("set-cookie", "first=1");
-    headers.append("set-cookie", "second=2");
-    headers.append("set-cookie", "third=3");
-    fetch.mockResolvedValue(new Response(null, { status: 302, headers }));
-    const result = await client.workers.get(INPUT);
-    expect(isFailure(result) && result.error).toMatchObject({
-      _tag: "http",
-      downstreamStatus: 302,
-      headers: { "set-cookie": ["first=1", "second=2", "third=3"] },
-    });
-  });
+  it.each([200, 201, 299, 300, 302, 307, 399])(
+    "validates HTTP %i success bodies and preserves raw output behavior",
+    async (status) => {
+      const { client, fetch, logger, metrics } = setup();
+      const response = Response.json(BODY, { status });
+      const text = vi.spyOn(response, "text");
+      const clone = vi.spyOn(response, "clone");
+      fetch.mockResolvedValueOnce(response);
+      expect(await client.workers.get(INPUT)).toEqual(
+        success({ ...BODY, createdAt: new Date(BODY.createdAt) }),
+      );
+      expect(text).toHaveBeenCalledOnce();
+      expect(clone).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(metrics.increment).not.toHaveBeenCalled();
+      fetch.mockResolvedValueOnce(Response.json({}, { status }));
+      const result = await client.workers.get(INPUT);
+      expect(isFailure(result) && result.error).toMatchObject({
+        _tag: "responseValidation",
+        downstreamStatus: undefined,
+      });
+      expect(logger.error.mock.calls[0]?.[0]).toBe(
+        ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+      );
+      expect(metrics.increment).toHaveBeenCalledExactlyOnceWith(
+        ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+        1,
+        TAGS,
+      );
+    },
+  );
 
   it("preserves independent HTTP failures for concurrent calls sharing frozen options and context", async () => {
     const context = Object.freeze({ token: "token" });
@@ -1307,7 +1373,7 @@ describe(createContractClient, () => {
     const headers = vi.fn(({ context }: { context: { token: string } }) => ({
       authorization: context.token,
     }));
-    const logger = { error: vi.fn() };
+    const logger = { error: vi.fn(), warn: vi.fn() };
     const fetch = vi.fn<typeof globalThis.fetch>();
     vi.stubGlobal("fetch", fetch);
     const client = createContractClient<typeof CONTRACT, { token: string }>(CONTRACT, {
@@ -1397,7 +1463,7 @@ describe(createContractClient, () => {
     async (direction) => {
       const privateKey = "patient@example.com";
       const schema = z.object({ body: z.record(z.number()) });
-      const logger = { error: vi.fn() };
+      const logger = { error: vi.fn(), warn: vi.fn() };
       const fetch = vi.fn().mockResolvedValue(Response.json({ body: { [privateKey]: "x" } }));
       vi.stubGlobal("fetch", fetch);
       const contract =
@@ -1429,7 +1495,7 @@ describe(createContractClient, () => {
 
   it("retains nested object, array and union branch field paths", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ profiles: [{ name: "x" }] })));
-    const logger = { error: vi.fn() };
+    const logger = { error: vi.fn(), warn: vi.fn() };
     const client = createContractClient(
       oc.output(
         z.object({
@@ -1597,7 +1663,7 @@ describe(createContractClient, () => {
   });
 
   it("works without metrics and omits undefined route tags", async () => {
-    const logger = { error: vi.fn() };
+    const logger = { error: vi.fn(), warn: vi.fn() };
     const client = createContractClient(CONTRACT, {
       url: "https://example.com",
       logger,
@@ -1647,7 +1713,7 @@ describe(createContractClient, () => {
     vi.stubGlobal("fetch", fetch);
     const client = createContractClient(oc.route({ method: "GET", path: "/" }), {
       url: "https://example.com",
-      logger: { error: vi.fn() },
+      logger: { error: vi.fn(), warn: vi.fn() },
     });
     expect(await client()).toEqual(success("unvalidated output"));
   });
@@ -1659,6 +1725,7 @@ describe(createContractClient, () => {
         onSuccess: (value) => value.name,
         onError: {
           http: () => "http",
+          undeclaredStatus: () => "undeclared",
           requestValidation: () => "request",
           responseValidation: () => "response",
           transport: () => "transport",
@@ -1671,6 +1738,7 @@ describe(createContractClient, () => {
   it("returns a validation failure even when telemetry throws", async () => {
     const { client } = setup({
       logger: {
+        warn: vi.fn(),
         error: () => {
           throw new Error("logger unavailable");
         },
@@ -1686,7 +1754,7 @@ describe(createContractClient, () => {
 
   it("sanitizes Standard Schema issues without messages or received values", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json("private response")));
-    const logger = { error: vi.fn() };
+    const logger = { error: vi.fn(), warn: vi.fn() };
     const contract = oc.route({ method: "GET", path: "/custom" }).output({
       "~standard": {
         version: 1,
@@ -1726,7 +1794,7 @@ describe(createContractClient, () => {
   it.each([null, "invalid router"])(
     "throws at construction for an invalid contract: %s",
     (invalid) => {
-      const logger = { error: vi.fn() };
+      const logger = { error: vi.fn(), warn: vi.fn() };
       expect(() =>
         // @ts-expect-error Invalid runtime contracts are intentionally outside the public type.
         createContractClient(invalid, {

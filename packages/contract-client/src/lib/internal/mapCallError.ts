@@ -10,9 +10,15 @@ import {
   ContractClientRequestValidationError,
   ContractClientResponseValidationError,
   ContractClientTransportError,
+  ContractClientUndeclaredStatusError,
   ContractClientUnexpectedError,
 } from "../contractClientError";
+import { type ContractClientOptions } from "../createContractClient";
 import {
+  ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_METRIC,
+  ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+  ORPC_CLIENT_UNDECLARED_ERROR_STATUS_METRIC,
+  ORPC_CLIENT_UNDECLARED_ERROR_STATUS_LOG_MESSAGE,
   ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_LOG_MESSAGE,
   ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_METRIC,
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
@@ -22,10 +28,7 @@ import {
 import { findDownstreamHttpError, type DownstreamHttpError } from "./preserveHttpError";
 import { sanitizeIssue } from "./sanitizeIssue";
 
-interface ErrorOptions {
-  logger: { error(message: string, metadata: Record<string, unknown>): void };
-  metrics?: { increment(name: string, value: number, tags?: Record<string, string>): void };
-}
+type ErrorOptions = Pick<ContractClientOptions, "logger" | "metrics">;
 
 export async function mapCallError(parameters: {
   cause: unknown;
@@ -58,14 +61,6 @@ export async function mapCallError(parameters: {
     return new ContractClientTransportError({ ...call, reason });
   }
   if (isDefined(httpError)) {
-    if (httpError.status >= 300 && httpError.status < 400) {
-      return new ContractClientHttpError({
-        ...call,
-        downstreamStatus: httpError.status,
-        headers: httpError.headers,
-        body: undefined,
-      });
-    }
     return await validateHttpError({ ...parameters, httpError });
   }
   return new ContractClientUnexpectedError(call);
@@ -97,19 +92,45 @@ async function validateHttpError(
   parameters: Parameters<typeof mapCallError>[0] & { httpError: DownstreamHttpError },
 ): Promise<ContractClientError> {
   const { httpError, errorMap, procedure, cause } = parameters;
-  if (httpError.fromBodyRead) {
-    return createValidationError({
-      ...parameters,
-      status: httpError.status,
-      requestValidation: false,
-      issues: [{ path: "", code: "unparseable_body" }],
-    });
-  }
   const declaredSchemas = Object.entries(errorMap)
     .filter(([code, config]) =>
       isNil(config) ? false : fallbackORPCErrorStatus(code, config.status) === httpError.status,
     )
     .map(([, config]) => config?.data ?? apiErrors);
+  const isErrorStatus = httpError.status >= 400 && httpError.status < 600;
+  if (isErrorStatus && declaredSchemas.length === 0) {
+    const tags = { ...routeTags(parameters), status: String(httpError.status) };
+    try {
+      parameters.options.logger.warn(ORPC_CLIENT_UNDECLARED_ERROR_STATUS_LOG_MESSAGE, {
+        ...tags,
+        status: httpError.status,
+        logContext: "ContractClient",
+      });
+    } catch {
+      // Telemetry delivery must not change the failure returned to the caller.
+    }
+    try {
+      parameters.options.metrics?.increment(ORPC_CLIENT_UNDECLARED_ERROR_STATUS_METRIC, 1, tags);
+    } catch {
+      // Metrics delivery must not prevent callers from handling the upstream status.
+    }
+    return new ContractClientUndeclaredStatusError({
+      procedure,
+      cause,
+      downstreamStatus: httpError.status,
+      headers: httpError.headers,
+    });
+  }
+  const status = isErrorStatus ? httpError.status : undefined;
+  if (httpError.fromBodyRead) {
+    return createValidationError({
+      ...parameters,
+      status,
+      headers: httpError.headers,
+      requestValidation: false,
+      issues: [{ path: "", code: "unparseable_body" }],
+    });
+  }
   const schemas = declaredSchemas.length === 0 ? [apiErrors] : declaredSchemas;
   // A schema that throws counts as not matching, so one bad refinement can't reject the call.
   const results = await Promise.allSettled(
@@ -139,7 +160,8 @@ async function validateHttpError(
   }
   return createValidationError({
     ...parameters,
-    status: httpError.status,
+    status,
+    headers: httpError.headers,
     requestValidation: false,
     issues,
   });
@@ -152,24 +174,31 @@ function createValidationError(parameters: {
   route: Route;
   status?: number | undefined;
   issues: ContractValidationIssue[];
+  headers?: unknown;
   requestValidation: boolean;
 }): ContractClientRequestValidationError | ContractClientResponseValidationError {
-  const { cause, options, procedure, route, issues, requestValidation, status } = parameters;
+  const { cause, options, procedure, issues, requestValidation, status } = parameters;
   const call = { procedure, cause };
   const tags = {
-    procedure,
-    ...(isNil(route.method) ? {} : { method: route.method }),
-    ...(isNil(route.path) ? {} : { path: route.path }),
+    ...routeTags(parameters),
+    ...(isNil(status) ? {} : { status: String(status) }),
   };
   const error = requestValidation
     ? new ContractClientRequestValidationError({ ...call, issues })
-    : new ContractClientResponseValidationError({ ...call, issues });
+    : new ContractClientResponseValidationError({
+        ...call,
+        issues,
+        downstreamStatus: status,
+        headers: parameters.headers,
+      });
   // Telemetry must not turn a failed call into a rejected promise.
   try {
     options.logger.error(
       requestValidation
         ? ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_LOG_MESSAGE
-        : ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+        : isNil(status)
+          ? ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE
+          : ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
       {
         ...tags,
         logContext: "ContractClient",
@@ -184,7 +213,9 @@ function createValidationError(parameters: {
     options.metrics?.increment(
       requestValidation
         ? ORPC_CLIENT_REQUEST_VALIDATION_FAILURE_METRIC
-        : ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC,
+        : isNil(status)
+          ? ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_METRIC
+          : ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_METRIC,
       1,
       tags,
     );
@@ -192,6 +223,14 @@ function createValidationError(parameters: {
     // Metrics delivery must not prevent callers from handling the validation error.
   }
   return error;
+}
+
+function routeTags({ procedure, route }: { procedure: string; route: Route }) {
+  return {
+    procedure,
+    ...(isNil(route.method) ? {} : { method: route.method }),
+    ...(isNil(route.path) ? {} : { path: route.path }),
+  };
 }
 
 const MAX_CAUSE_DEPTH = 3;
