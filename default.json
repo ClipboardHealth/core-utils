@@ -74,13 +74,19 @@
     {
       "groupName": "Clipboard Health",
       "matchPackageNames": ["/^@clipboard-health/"],
-      "excludePackageNames": ["@clipboard-health/oxlint-config"],
+      "excludePackageNames": ["@clipboard-health/oxlint-config", "@clipboard-health/oxlint-plugin"],
       "separateMinorPatch": false
     },
     {
       "groupName": "oxlint",
       "groupSlug": "oxlint",
-      "matchPackageNames": ["oxlint", "/^@oxlint\\//", "tsrs", "@clipboard-health/oxlint-config"],
+      "matchPackageNames": [
+        "oxlint",
+        "/^@oxlint\\//",
+        "tsrs",
+        "@clipboard-health/oxlint-config",
+        "@clipboard-health/oxlint-plugin"
+      ],
       "separateMinorPatch": false
     },
     {
