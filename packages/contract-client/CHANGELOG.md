@@ -22,8 +22,11 @@
   bodies are no longer cancelled without validation.
 - HTTP and response-validation failures no longer retain internal response causes, including
   raw decoded bodies, validation inputs and parser diagnostics. Matched HTTP errors expose
-  only their schema-parsed body. Caller interceptor errors retain their context with any
-  nested internal response causes removed; transport failures retain their original cause.
+  only their schema-parsed body. Caller interceptor errors retain their class and context;
+  internal response errors are removed from their `cause` chain, own data properties, arrays
+  and plain objects. Accessor properties, other class instances, prototype-held data and
+  closures are not inspected, so interceptors that store the original error there must not
+  expose it. Transport failures retain their original cause.
 - Optional error-map `status` and `data` fields include their runtime fallback possibilities
   in the HTTP error type: the code's default status and `apiErrors`, respectively.
 
