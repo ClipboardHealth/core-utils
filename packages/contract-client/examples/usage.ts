@@ -6,6 +6,7 @@ import { z } from "zod";
 
 const workerProfilesContract = {
   getWorkerProfiles: oc
+    .errors({ NOT_FOUND: {} })
     .route({ method: "GET", path: "/s2s/workers", inputStructure: "detailed" })
     .input(z.object({ query: z.object({ workerIds: z.array(z.string()) }) }))
     .output(z.array(z.object({ id: z.string(), createdAt: z.coerce.date() }))),
@@ -14,7 +15,10 @@ const workerProfilesContract = {
 export async function loadWorkerProfiles(parameters: {
   url: string;
   getToken: () => Promise<string>;
-  logger: { error(message: string, metadata: Record<string, unknown>): void };
+  logger: {
+    error(message: string, metadata: Record<string, unknown>): void;
+    warn(message: string, metadata: Record<string, unknown>): void;
+  };
   metrics: { increment(name: string, value: number, tags?: Record<string, string>): void };
 }): Promise<string> {
   const { url, getToken, logger, metrics } = parameters;
@@ -37,6 +41,8 @@ export async function loadWorkerProfiles(parameters: {
     onSuccess: (profiles) => `Loaded ${profiles.length} worker profiles`,
     onError: {
       http: (error) => `Backend responded with ${error.downstreamStatus}`,
+      undeclaredStatus: (error) =>
+        `Backend responded with undeclared status ${error.downstreamStatus}`,
       requestValidation: () => "The request does not match the contract",
       responseValidation: () => "The response does not match the contract",
       transport: (error) => `Backend call failed due to ${error.reason}`,

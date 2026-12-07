@@ -1,23 +1,25 @@
-import { type apiErrors, type CustomErrorBodySchema } from "@clipboard-health/contract-core";
 import { failure, isNil, type ServiceResult, success } from "@clipboard-health/util-ts";
 import { createORPCClient, type Client, type ClientContext } from "@orpc/client";
+import { type StandardLinkOptions } from "@orpc/client/standard";
 import {
   type AnyContractProcedure,
   type AnyContractRouter,
-  type AnySchema,
   type ContractRouterClient,
   type ErrorMap,
   type InferContractRouterErrorMap,
-  type InferSchemaOutput,
   isContractProcedure,
+  ValidationError,
 } from "@orpc/contract";
 import { RequestValidationPlugin, ResponseValidationPlugin } from "@orpc/contract/plugins";
 import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
-import { type z } from "zod";
 
 import { type ContractClientError, ContractClientUnexpectedError } from "./contractClientError";
 import { mapCallError } from "./internal/mapCallError";
-import { decodeHttpError, preserveHttpError, preserveRedirect } from "./internal/preserveHttpError";
+import {
+  decodeHttpError,
+  preserveHttpError,
+  sanitizeResponseCause,
+} from "./internal/preserveHttpError";
 
 // oxlint-disable-next-line typescript/no-generated-empty-object-type -- This is oRPC's exact default context, preserving its optional context and options types.
 type DefaultContext = Record<never, never>;
@@ -25,34 +27,19 @@ type DefaultContext = Record<never, never>;
 export interface ContractClientOptions<TContext extends ClientContext = DefaultContext> {
   url: OpenAPILinkOptions<TContext>["url"];
   headers?: OpenAPILinkOptions<TContext>["headers"];
-  logger: { error(message: string, metadata: Record<string, unknown>): void };
+  logger: {
+    error(message: string, metadata: Record<string, unknown>): void;
+    warn(message: string, metadata: Record<string, unknown>): void;
+  };
   metrics?: { increment(name: string, value: number, tags?: Record<string, string>): void };
   validateRequest?: boolean;
   link?: Pick<OpenAPILinkOptions<TContext>, "adapterInterceptors" | "interceptors" | "plugins">;
 }
 
-type ApiErrors = InferSchemaOutput<typeof apiErrors>;
-
-// oRPC infers ORPCError unions; this selects only declarations with a data schema.
-type InferDeclaredErrorData<TErrorMap extends ErrorMap> = {
-  [K in keyof TErrorMap]: TErrorMap[K] extends { data: infer TSchema extends AnySchema }
-    ? TSchema extends CustomErrorBodySchema<infer TBodySchema>
-      ? z.output<TBodySchema>
-      : InferSchemaOutput<TSchema>
-    : never;
-}[keyof TErrorMap];
-
 type ResultClient<TClient, TErrorMap extends ErrorMap> = TClient extends (
   ...arguments_: infer TArguments
 ) => PromiseLike<infer TOutput>
-  ? (
-      ...arguments_: TArguments
-    ) => Promise<
-      ServiceResult<
-        TOutput,
-        ContractClientError<InferDeclaredErrorData<TErrorMap> | ApiErrors | undefined>
-      >
-    >
+  ? (...arguments_: TArguments) => Promise<ServiceResult<TOutput, ContractClientError<TErrorMap>>>
   : never;
 
 export type ContractClient<
@@ -78,11 +65,11 @@ export function createContractClient<
       ...(options.validateRequest === false
         ? []
         : [new RequestValidationPlugin<TContext>(contract)]),
-      new ResponseValidationPlugin<TContext>(contract),
+      new ContractResponseValidationPlugin<TContext>(contract),
       ...(options.link?.plugins ?? []),
     ],
     ...(isNil(options.link?.interceptors) ? {} : { interceptors: [...options.link.interceptors] }),
-    adapterInterceptors: [preserveRedirect, ...(options.link?.adapterInterceptors ?? [])],
+    adapterInterceptors: [...(options.link?.adapterInterceptors ?? [])],
     clientInterceptors: [preserveHttpError],
     customErrorResponseBodyDecoder: decodeHttpError,
   });
@@ -108,8 +95,12 @@ export function createContractClient<
               }),
             );
           } catch {
-            // Calls never reject: an error while mapping the failure keeps the original cause.
-            return failure(new ContractClientUnexpectedError({ procedure: path.join("."), cause }));
+            return failure(
+              new ContractClientUnexpectedError({
+                procedure: path.join("."),
+                cause: sanitizeOrOmitCause(cause),
+              }),
+            );
           }
         }
       };
@@ -125,4 +116,61 @@ export function createContractClient<
 
   // The contract walk preserves every key and the oRPC procedure's arguments; only its result changes.
   return wrap(contract, []) as ContractClient<TRouter, TContext>;
+}
+
+/** Reports an output schema that throws, instead of returning issues, as a validation failure. */
+class ContractResponseValidationPlugin<
+  TContext extends ClientContext,
+> extends ResponseValidationPlugin<TContext> {
+  public override init(options: StandardLinkOptions<TContext>): void {
+    const validators: NonNullable<StandardLinkOptions<TContext>["interceptors"]> = [];
+    super.init({ ...options, interceptors: validators });
+    options.interceptors = [
+      ...(options.interceptors ?? []),
+      ...validators.map((validate) => wrapOutputValidator(validate)),
+    ];
+  }
+}
+
+function wrapOutputValidator<TContext extends ClientContext>(
+  validate: NonNullable<StandardLinkOptions<TContext>["interceptors"]>[number],
+): NonNullable<StandardLinkOptions<TContext>["interceptors"]>[number] {
+  return async (interceptorOptions) => {
+    let received = false;
+    try {
+      return await validate({
+        ...interceptorOptions,
+        next: async (...arguments_) => {
+          const output = await interceptorOptions.next(...arguments_);
+          received = true;
+          return output;
+        },
+      });
+    } catch (error) {
+      // Once output is received, only the output schema runs; its exception may hold the value.
+      if (received && !(error instanceof ValidationError)) {
+        throw new ValidationError({
+          message: "Output schema threw",
+          issues: [OUTPUT_SCHEMA_THREW],
+          data: undefined,
+        });
+      }
+      throw error;
+    }
+  };
+}
+
+const OUTPUT_SCHEMA_THREW = {
+  message: "Output schema threw",
+  path: [],
+  code: "schema_validation_threw",
+};
+
+/** Omits the cause when inspecting it throws, so the fallback can't reject the call. */
+function sanitizeOrOmitCause(cause: unknown): unknown {
+  try {
+    return sanitizeResponseCause(cause);
+  } catch {
+    return undefined;
+  }
 }

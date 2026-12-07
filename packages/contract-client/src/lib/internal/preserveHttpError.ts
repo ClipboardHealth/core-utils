@@ -1,13 +1,10 @@
-import { isNil } from "@clipboard-health/util-ts";
 import { type ClientContext } from "@orpc/client";
 import { type StandardLinkClientInterceptorOptions } from "@orpc/client/standard";
+import { ValidationError } from "@orpc/contract";
 import { type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
 
 type ClientInterceptor<TContext extends ClientContext> = NonNullable<
   OpenAPILinkOptions<TContext>["clientInterceptors"]
->[number];
-type AdapterInterceptor<TContext extends ClientContext> = NonNullable<
-  OpenAPILinkOptions<TContext>["adapterInterceptors"]
 >[number];
 type LazyResponse = Awaited<ReturnType<ClientInterceptor<ClientContext>>>;
 
@@ -35,29 +32,6 @@ export class DownstreamHttpError extends Error {
 /** Receives the body after oRPC has read and deserialized it. */
 export function decodeHttpError(deserialized: unknown, response: LazyResponse): never {
   throw new DownstreamHttpError({ response, body: deserialized });
-}
-
-/** Releases redirects before the fetch adapter replaces their body with a lazy reader. */
-export async function preserveRedirect<TContext extends ClientContext>(
-  options: Parameters<AdapterInterceptor<TContext>>[0],
-): Promise<Response> {
-  const response = await options.next();
-  if (response.status >= 300 && response.status < 400) {
-    // Not awaited: a caller's clone can hold cancellation pending, and its outcome doesn't change the failure.
-    void response.body?.cancel().catch(() => undefined);
-    const headers: LazyResponse["headers"] = {};
-    response.headers.forEach((value, key) => {
-      const previous = headers[key];
-      headers[key] = isNil(previous)
-        ? value
-        : [...(Array.isArray(previous) ? previous : [previous]), value];
-    });
-    throw new DownstreamHttpError({
-      response: { status: response.status, headers },
-      body: undefined,
-    });
-  }
-  return response;
 }
 
 /** Preserves body read failures that do not reach the codec's error decoder. */
@@ -94,4 +68,99 @@ export function findDownstreamHttpError(cause: unknown): DownstreamHttpError | u
     return cause.cause;
   }
   return undefined;
+}
+
+/**
+ * Removes internal response data while retaining caller-owned error context. The walk follows
+ * errors, arrays and plain objects; other class instances, such as `Date` or `Map`, are kept as is.
+ * Values with nothing to remove keep their identity; a rebuilt error keeps its prototype and own
+ * properties, and a rebuilt cycle stays a cycle. A throwing getter or proxy trap throws here, and
+ * callers fall back to omitting the cause.
+ */
+export function sanitizeResponseCause(cause: unknown): unknown {
+  return rebuildWithoutResponseCauses(cause, new Map());
+}
+
+function isResponseCause(value: unknown): boolean {
+  return value instanceof DownstreamHttpError || value instanceof ValidationError;
+}
+
+function isTraversable(value: unknown): value is object {
+  if (value instanceof Error || Array.isArray(value)) {
+    return true;
+  }
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const prototype: unknown = Reflect.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** Own property descriptors to walk; an array's `length` and an error's `cause` are excluded. */
+function walkedDescriptors(value: object): [PropertyKey, PropertyDescriptor][] {
+  const descriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(value);
+  return (
+    Reflect.ownKeys(descriptors)
+      .filter(
+        (key) =>
+          !(Array.isArray(value) && key === "length") &&
+          !(value instanceof Error && key === "cause"),
+      )
+      // Every key comes from the descriptor map itself, so each lookup is defined.
+      .map((key) => [key, descriptors[key]!])
+  );
+}
+
+function nestedValues(value: object): unknown[] {
+  const values = walkedDescriptors(value).map(([, descriptor]): unknown => descriptor.value);
+  return value instanceof Error ? [value.cause, ...values] : values;
+}
+
+function containsResponseCause(value: unknown, seen: WeakSet<object>): boolean {
+  if (isResponseCause(value)) {
+    return true;
+  }
+  if (!isTraversable(value) || seen.has(value)) {
+    return false;
+  }
+  seen.add(value);
+  return nestedValues(value).some((nested) => containsResponseCause(nested, seen));
+}
+
+/** Rebuilds only containers that reach a response cause, sharing one copy per original. */
+function rebuildWithoutResponseCauses(value: unknown, rebuilt: Map<object, unknown>): unknown {
+  if (isResponseCause(value)) {
+    return undefined;
+  }
+  if (!isTraversable(value)) {
+    return value;
+  }
+  if (rebuilt.has(value)) {
+    return rebuilt.get(value);
+  }
+  if (!containsResponseCause(value, new WeakSet())) {
+    return value;
+  }
+  const sanitized: object = Array.isArray(value)
+    ? []
+    : (Object.create(Reflect.getPrototypeOf(value)) as object);
+  // Registered before its contents so a cycle back to this value points at the copy.
+  rebuilt.set(value, sanitized);
+  for (const [key, descriptor] of walkedDescriptors(value)) {
+    Object.defineProperty(
+      sanitized,
+      key,
+      "value" in descriptor
+        ? { ...descriptor, value: rebuildWithoutResponseCauses(descriptor.value, rebuilt) }
+        : descriptor,
+    );
+  }
+  if (value instanceof Error) {
+    Object.defineProperty(sanitized, "cause", {
+      value: rebuildWithoutResponseCauses(value.cause, rebuilt),
+      configurable: true,
+      writable: true,
+    });
+  }
+  return sanitized;
 }
