@@ -123,36 +123,41 @@ class ContractResponseValidationPlugin<
   TContext extends ClientContext,
 > extends ResponseValidationPlugin<TContext> {
   public override init(options: StandardLinkOptions<TContext>): void {
-    super.init(options);
-    const interceptors = options.interceptors ?? [];
-    const validate = interceptors.pop();
-    if (isNil(validate)) {
-      return;
-    }
-    interceptors.push(async (interceptorOptions) => {
-      let received = false;
-      try {
-        return await validate({
-          ...interceptorOptions,
-          next: async (...arguments_) => {
-            const output = await interceptorOptions.next(...arguments_);
-            received = true;
-            return output;
-          },
-        });
-      } catch (error) {
-        // Once output is received, only the output schema runs; its exception may hold the value.
-        if (received && !(error instanceof ValidationError)) {
-          throw new ValidationError({
-            message: "Output schema threw",
-            issues: [OUTPUT_SCHEMA_THREW],
-            data: undefined,
-          });
-        }
-        throw error;
-      }
-    });
+    const validators: NonNullable<StandardLinkOptions<TContext>["interceptors"]> = [];
+    super.init({ ...options, interceptors: validators });
+    options.interceptors = [
+      ...(options.interceptors ?? []),
+      ...validators.map((validate) => wrapOutputValidator(validate)),
+    ];
   }
+}
+
+function wrapOutputValidator<TContext extends ClientContext>(
+  validate: NonNullable<StandardLinkOptions<TContext>["interceptors"]>[number],
+): NonNullable<StandardLinkOptions<TContext>["interceptors"]>[number] {
+  return async (interceptorOptions) => {
+    let received = false;
+    try {
+      return await validate({
+        ...interceptorOptions,
+        next: async (...arguments_) => {
+          const output = await interceptorOptions.next(...arguments_);
+          received = true;
+          return output;
+        },
+      });
+    } catch (error) {
+      // Once output is received, only the output schema runs; its exception may hold the value.
+      if (received && !(error instanceof ValidationError)) {
+        throw new ValidationError({
+          message: "Output schema threw",
+          issues: [OUTPUT_SCHEMA_THREW],
+          data: undefined,
+        });
+      }
+      throw error;
+    }
+  };
 }
 
 const OUTPUT_SCHEMA_THREW = {

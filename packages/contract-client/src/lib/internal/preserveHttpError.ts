@@ -1,4 +1,3 @@
-import { isNil } from "@clipboard-health/util-ts";
 import { type ClientContext } from "@orpc/client";
 import { type StandardLinkClientInterceptorOptions } from "@orpc/client/standard";
 import { ValidationError } from "@orpc/contract";
@@ -97,19 +96,23 @@ function isTraversable(value: unknown): value is object {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** Own data property keys to walk; an error's `cause` is handled separately. */
-function walkedKeys(value: object): PropertyKey[] {
-  return Reflect.ownKeys(value).filter(
-    (key) =>
-      !(Array.isArray(value) && key === "length") && !(value instanceof Error && key === "cause"),
+/** Own property descriptors to walk; an array's `length` and an error's `cause` are excluded. */
+function walkedDescriptors(value: object): [PropertyKey, PropertyDescriptor][] {
+  const descriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(value);
+  return (
+    Reflect.ownKeys(descriptors)
+      .filter(
+        (key) =>
+          !(Array.isArray(value) && key === "length") &&
+          !(value instanceof Error && key === "cause"),
+      )
+      // Every key comes from the descriptor map itself, so each lookup is defined.
+      .map((key) => [key, descriptors[key]!])
   );
 }
 
 function nestedValues(value: object): unknown[] {
-  const values = walkedKeys(value).map((key): unknown => {
-    const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
-    return isNil(descriptor) ? undefined : (descriptor.value as unknown);
-  });
+  const values = walkedDescriptors(value).map(([, descriptor]): unknown => descriptor.value);
   return value instanceof Error ? [value.cause, ...values] : values;
 }
 
@@ -143,11 +146,7 @@ function rebuildWithoutResponseCauses(value: unknown, rebuilt: Map<object, unkno
     : (Object.create(Reflect.getPrototypeOf(value)) as object);
   // Registered before its contents so a cycle back to this value points at the copy.
   rebuilt.set(value, sanitized);
-  for (const key of walkedKeys(value)) {
-    const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
-    if (isNil(descriptor)) {
-      continue;
-    }
+  for (const [key, descriptor] of walkedDescriptors(value)) {
     Object.defineProperty(
       sanitized,
       key,

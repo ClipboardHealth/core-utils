@@ -178,6 +178,27 @@ describe("createContractClient failures", () => {
     expectNoResponseData(result);
   });
 
+  it("keeps accessor properties and other class instances unchanged, as documented", async () => {
+    const holder = new Map<string, unknown>();
+    const { client, fetch } = setup({
+      interceptors: wrapFailures((cause) => {
+        holder.set("originalError", cause);
+        const error = new CallerError("caller failed", { holder, originalError: cause });
+        Object.defineProperty(error, "originalError", { get: () => cause, enumerable: true });
+        return error;
+      }),
+    });
+    fetch.mockResolvedValue(Response.json({ errors: [] }, { status: 404 }));
+    const result = await client();
+    const cause = isFailure(result) ? (result.error.cause as CallerError) : undefined;
+    expect(cause).toBeInstanceOf(CallerError);
+    expect(cause?.details).toEqual({ holder, originalError: undefined });
+    expect(cause?.details["holder"]).toBe(holder);
+    expect(holder.get("originalError")).toBeInstanceOf(DownstreamHttpError);
+    expect(Reflect.getOwnPropertyDescriptor(cause ?? {}, "originalError")?.get).toBeDefined();
+    expect(Reflect.get(cause ?? {}, "originalError")).toBeInstanceOf(DownstreamHttpError);
+  });
+
   it("returns unexpected without a cause when inspecting an interceptor error throws", async () => {
     const thrown = new Error("caller interceptor failed");
     Object.defineProperty(thrown, "cause", {
