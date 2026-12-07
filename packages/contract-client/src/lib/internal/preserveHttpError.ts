@@ -72,8 +72,11 @@ export function findDownstreamHttpError(cause: unknown): DownstreamHttpError | u
 }
 
 /**
- * Removes internal response data while retaining caller-owned error context. Errors with nothing to
- * remove keep their identity; a rewritten wrapper keeps its prototype and own properties.
+ * Removes internal response data while retaining caller-owned error context. The walk follows
+ * errors, arrays and plain objects; other class instances, such as `Date` or `Map`, are kept as is.
+ * Values with nothing to remove keep their identity; a rebuilt error keeps its prototype and own
+ * properties, and a rebuilt cycle stays a cycle. A throwing getter or proxy trap throws here, and
+ * callers fall back to omitting the cause.
  */
 export function sanitizeResponseCause(cause: unknown): unknown {
   return rebuildWithoutResponseCauses(cause, new Map());
@@ -83,57 +86,82 @@ function isResponseCause(value: unknown): boolean {
   return value instanceof DownstreamHttpError || value instanceof ValidationError;
 }
 
-/** The cause plus own data properties, flattening arrays such as `AggregateError.errors`. */
-function nestedValues(error: Error): unknown[] {
-  const values = Reflect.ownKeys(error).flatMap((key) => {
-    const descriptor = Reflect.getOwnPropertyDescriptor(error, key);
-    if (key === "cause" || isNil(descriptor) || !("value" in descriptor)) {
-      return [];
-    }
-    const value: unknown = descriptor.value;
-    return Array.isArray(value) ? (value as unknown[]) : [value];
-  });
-  return [error.cause, ...values];
+function isTraversable(value: unknown): value is object {
+  if (value instanceof Error || Array.isArray(value)) {
+    return true;
+  }
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const prototype: unknown = Reflect.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
-function containsResponseCause(value: unknown, seen: Set<Error>): boolean {
+/** Own data property keys to walk; an error's `cause` is handled separately. */
+function walkedKeys(value: object): PropertyKey[] {
+  return Reflect.ownKeys(value).filter(
+    (key) =>
+      !(Array.isArray(value) && key === "length") && !(value instanceof Error && key === "cause"),
+  );
+}
+
+function nestedValues(value: object): unknown[] {
+  const values = walkedKeys(value).map((key): unknown => {
+    const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+    return isNil(descriptor) ? undefined : (descriptor.value as unknown);
+  });
+  return value instanceof Error ? [value.cause, ...values] : values;
+}
+
+function containsResponseCause(value: unknown, seen: WeakSet<object>): boolean {
   if (isResponseCause(value)) {
     return true;
   }
-  if (!(value instanceof Error) || seen.has(value)) {
+  if (!isTraversable(value) || seen.has(value)) {
     return false;
   }
   seen.add(value);
   return nestedValues(value).some((nested) => containsResponseCause(nested, seen));
 }
 
-/** Shares one rebuilt copy per error; a cycle back to an error still being rebuilt is omitted. */
-function rebuildWithoutResponseCauses(value: unknown, rebuilt: Map<Error, unknown>): unknown {
+/** Rebuilds only containers that reach a response cause, sharing one copy per original. */
+function rebuildWithoutResponseCauses(value: unknown, rebuilt: Map<object, unknown>): unknown {
   if (isResponseCause(value)) {
     return undefined;
   }
-  if (!(value instanceof Error) || !containsResponseCause(value, new Set())) {
+  if (!isTraversable(value)) {
     return value;
   }
   if (rebuilt.has(value)) {
     return rebuilt.get(value);
   }
-  rebuilt.set(value, undefined);
-  const rebuild = (nested: unknown): unknown => rebuildWithoutResponseCauses(nested, rebuilt);
-  const descriptors: PropertyDescriptorMap = {};
-  for (const key of Reflect.ownKeys(value)) {
+  if (!containsResponseCause(value, new WeakSet())) {
+    return value;
+  }
+  const sanitized: object = Array.isArray(value)
+    ? []
+    : (Object.create(Reflect.getPrototypeOf(value)) as object);
+  // Registered before its contents so a cycle back to this value points at the copy.
+  rebuilt.set(value, sanitized);
+  for (const key of walkedKeys(value)) {
     const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
-    if (key === "cause" || isNil(descriptor)) {
+    if (isNil(descriptor)) {
       continue;
     }
-    const nested: unknown = descriptor.value;
-    descriptors[key] =
+    Object.defineProperty(
+      sanitized,
+      key,
       "value" in descriptor
-        ? { ...descriptor, value: Array.isArray(nested) ? nested.map(rebuild) : rebuild(nested) }
-        : descriptor;
+        ? { ...descriptor, value: rebuildWithoutResponseCauses(descriptor.value, rebuilt) }
+        : descriptor,
+    );
   }
-  descriptors["cause"] = { value: rebuild(value.cause), configurable: true, writable: true };
-  const sanitized: unknown = Object.create(Reflect.getPrototypeOf(value), descriptors);
-  rebuilt.set(value, sanitized);
+  if (value instanceof Error) {
+    Object.defineProperty(sanitized, "cause", {
+      value: rebuildWithoutResponseCauses(value.cause, rebuilt),
+      configurable: true,
+      writable: true,
+    });
+  }
   return sanitized;
 }

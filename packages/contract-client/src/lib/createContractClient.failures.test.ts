@@ -10,6 +10,8 @@ import {
   ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
 } from "../index";
 
+import { DownstreamHttpError } from "./internal/preserveHttpError";
+
 const SENTINEL = "RAW_RESPONSE_SENTINEL";
 const CONTRACT = oc
   .route({ path: "/link" })
@@ -47,6 +49,38 @@ function wrapFailures(
       }
     },
   ];
+}
+
+/** Every value reachable through own properties, including non-enumerable ones. */
+function reachable(root: unknown): unknown[] {
+  const pending = [root];
+  const seen = new Set<unknown>();
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (typeof current === "object" && current !== null && !seen.has(current)) {
+      seen.add(current);
+      for (const key of Reflect.ownKeys(current)) {
+        pending.push(Reflect.getOwnPropertyDescriptor(current, key)?.value);
+      }
+    }
+    seen.add(current);
+  }
+  return [...seen];
+}
+
+function expectNoResponseData(value: unknown) {
+  const values = reachable(value);
+  expect(values.some((item) => item instanceof DownstreamHttpError)).toBe(false);
+  expect(values.filter((item) => typeof item === "string" && item.includes(SENTINEL))).toEqual([]);
+}
+
+class CallerError extends Error {
+  public constructor(
+    message: string,
+    public readonly details: Record<string, unknown>,
+  ) {
+    super(message);
+  }
 }
 
 describe("createContractClient failures", () => {
@@ -91,6 +125,57 @@ describe("createContractClient failures", () => {
       message: "caller interceptor failed",
       errors: [undefined, "caller detail"],
     });
+  });
+
+  it("removes internal HTTP errors nested in an interceptor error's plain objects", async () => {
+    const context = { requestId: "request-123" };
+    const at = new Date(0);
+    const { client, fetch } = setup({
+      interceptors: wrapFailures(
+        (cause) => new CallerError("caller failed", { context, at, originalError: cause }),
+      ),
+    });
+    fetch.mockResolvedValue(Response.json({ errors: [{ detail: SENTINEL }] }, { status: 404 }));
+    const result = await client();
+    const cause = isFailure(result) ? result.error.cause : undefined;
+    expect(cause).toBeInstanceOf(CallerError);
+    const { details } = cause as CallerError;
+    expect(details).toEqual({ context, at, originalError: undefined });
+    expect(details["context"]).toBe(context);
+    expect(details["at"]).toBe(at);
+    expectNoResponseData(result);
+  });
+
+  it("removes internal HTTP errors from nested arrays in AggregateError entries", async () => {
+    const { client, fetch } = setup({
+      interceptors: wrapFailures(
+        (cause) => new AggregateError([[cause, "caller detail"]], "caller interceptor failed"),
+      ),
+    });
+    fetch.mockResolvedValue(Response.json({ errors: [{ detail: SENTINEL }] }, { status: 404 }));
+    const result = await client();
+    expect(isFailure(result) && result.error.cause).toMatchObject({
+      errors: [[undefined, "caller detail"]],
+    });
+    expectNoResponseData(result);
+  });
+
+  it("keeps cycles in rebuilt interceptor details without their internal HTTP error", async () => {
+    const { client, fetch } = setup({
+      interceptors: wrapFailures((cause) => {
+        const details: Record<string, unknown> = { originalError: cause };
+        details["self"] = details;
+        const error = new CallerError("caller failed", details);
+        details["error"] = error;
+        return error;
+      }),
+    });
+    fetch.mockResolvedValue(Response.json({ errors: [{ detail: SENTINEL }] }, { status: 404 }));
+    const result = await client();
+    const cause = isFailure(result) ? (result.error.cause as CallerError) : undefined;
+    expect(cause?.details["self"]).toBe(cause?.details);
+    expect(cause?.details["error"]).toBe(cause);
+    expectNoResponseData(result);
   });
 
   it("returns unexpected without a cause when inspecting an interceptor error throws", async () => {
