@@ -1,5 +1,6 @@
 import { failure, isNil, type ServiceResult, success } from "@clipboard-health/util-ts";
 import { createORPCClient, type Client, type ClientContext } from "@orpc/client";
+import { type StandardLinkOptions } from "@orpc/client/standard";
 import {
   type AnyContractProcedure,
   type AnyContractRouter,
@@ -7,6 +8,7 @@ import {
   type ErrorMap,
   type InferContractRouterErrorMap,
   isContractProcedure,
+  ValidationError,
 } from "@orpc/contract";
 import { RequestValidationPlugin, ResponseValidationPlugin } from "@orpc/contract/plugins";
 import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
@@ -63,7 +65,7 @@ export function createContractClient<
       ...(options.validateRequest === false
         ? []
         : [new RequestValidationPlugin<TContext>(contract)]),
-      new ResponseValidationPlugin<TContext>(contract),
+      new ContractResponseValidationPlugin<TContext>(contract),
       ...(options.link?.plugins ?? []),
     ],
     ...(isNil(options.link?.interceptors) ? {} : { interceptors: [...options.link.interceptors] }),
@@ -96,7 +98,7 @@ export function createContractClient<
             return failure(
               new ContractClientUnexpectedError({
                 procedure: path.join("."),
-                cause: sanitizeResponseCause(cause),
+                cause: sanitizeOrOmitCause(cause),
               }),
             );
           }
@@ -114,4 +116,56 @@ export function createContractClient<
 
   // The contract walk preserves every key and the oRPC procedure's arguments; only its result changes.
   return wrap(contract, []) as ContractClient<TRouter, TContext>;
+}
+
+/** Reports an output schema that throws, instead of returning issues, as a validation failure. */
+class ContractResponseValidationPlugin<
+  TContext extends ClientContext,
+> extends ResponseValidationPlugin<TContext> {
+  public override init(options: StandardLinkOptions<TContext>): void {
+    super.init(options);
+    const interceptors = options.interceptors ?? [];
+    const validate = interceptors.pop();
+    if (isNil(validate)) {
+      return;
+    }
+    interceptors.push(async (interceptorOptions) => {
+      let received = false;
+      try {
+        return await validate({
+          ...interceptorOptions,
+          next: async (...arguments_) => {
+            const output = await interceptorOptions.next(...arguments_);
+            received = true;
+            return output;
+          },
+        });
+      } catch (error) {
+        // Once output is received, only the output schema runs; its exception may hold the value.
+        if (received && !(error instanceof ValidationError)) {
+          throw new ValidationError({
+            message: "Output schema threw",
+            issues: [OUTPUT_SCHEMA_THREW],
+            data: undefined,
+          });
+        }
+        throw error;
+      }
+    });
+  }
+}
+
+const OUTPUT_SCHEMA_THREW = {
+  message: "Output schema threw",
+  path: [],
+  code: "schema_validation_threw",
+};
+
+/** Omits the cause when inspecting it throws, so the fallback can't reject the call. */
+function sanitizeOrOmitCause(cause: unknown): unknown {
+  try {
+    return sanitizeResponseCause(cause);
+  } catch {
+    return undefined;
+  }
 }

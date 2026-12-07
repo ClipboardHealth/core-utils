@@ -177,11 +177,14 @@ type DeclaredHttpErrorFromConfig<TKey, TConfig> = TConfig extends undefined
   ? never
   : ContractClientHttpError<ErrorBody<TConfig>, ErrorStatus<TKey, TConfig>>;
 
-export type DeclaredHttpError<TErrorMap extends ErrorMap> = string extends keyof TErrorMap
-  ? ContractClientHttpError
-  : {
-      [K in keyof TErrorMap]-?: DeclaredHttpErrorFromConfig<K, TErrorMap[K]>;
-    }[keyof TErrorMap];
+// Distributes over a union of error maps, whose shared `keyof` would otherwise be `never`.
+export type DeclaredHttpError<TErrorMap extends ErrorMap> = TErrorMap extends ErrorMap
+  ? string extends keyof TErrorMap
+    ? ContractClientHttpError
+    : {
+        [K in keyof TErrorMap]-?: DeclaredHttpErrorFromConfig<K, TErrorMap[K]>;
+      }[keyof TErrorMap]
+  : never;
 
 export type ContractClientError<TErrorMap extends ErrorMap = ErrorMap> =
   | DeclaredHttpError<TErrorMap>
