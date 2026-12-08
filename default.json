@@ -318,6 +318,7 @@
   ],
   "prBodyTemplate": "{{{table}}}{{{warnings}}}{{{notes}}}{{{changelogs}}}{{{controls}}}",
   "prConcurrentLimit": 15,
+  "rebaseWhen": "conflicted",
   "prHourlyLimit": 5,
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
