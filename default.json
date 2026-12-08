@@ -303,6 +303,17 @@
       "groupName": "Node.js image digests",
       "groupSlug": "nodejs-pin",
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Pause HashiCorp updates until HCSEC-2026-64 key rotation is confirmed: Terraform CLI, hashicorp/* providers, setup-terraform, setup-packer.",
+      "matchPackageNames": ["hashicorp/**"],
+      "enabled": false
+    },
+    {
+      "description": "Pause Terraform lock file maintenance until HCSEC-2026-64 key rotation is confirmed.",
+      "matchManagers": ["terraform"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "enabled": false
     }
   ],
   "prBodyTemplate": "{{{table}}}{{{warnings}}}{{{notes}}}{{{changelogs}}}{{{controls}}}",
