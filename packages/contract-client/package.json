@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/contract-client",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Typed clients for Clipboard service contracts: ServiceResult calls with consistent contract-validation logs and metrics.",
   "keywords": [
     "contract",
@@ -22,11 +22,11 @@
     "access": "public"
   },
   "dependencies": {
-    "@clipboard-health/contract-core": "4.8.2",
+    "@clipboard-health/contract-core": "4.8.3",
     "tslib": "2.8.1"
   },
   "devDependencies": {
-    "@clipboard-health/util-ts": "5.19.2",
+    "@clipboard-health/util-ts": "5.19.3",
     "@orpc/client": "1.17.3",
     "@orpc/contract": "1.17.3",
     "@orpc/openapi-client": "1.17.3",
