@@ -652,7 +652,7 @@ export class NotificationClient {
   ): ServiceResult<TriggerRequest & { idempotencyKeyParams: TriggerIdempotencyKeyParams }> {
     const { body, expiresAt, idempotencyKey, span, logParams } = params;
 
-    if (body.recipients.length <= 0) {
+    if (body.recipients.length === 0) {
       return this.createAndLogError({
         notificationError: {
           code: ERROR_CODES.recipientCountBelowMinimum,
@@ -712,7 +712,7 @@ export class NotificationClient {
   }): ServiceResult<{ expiresAt: Date }> {
     const { body, expiresAt, span, logParams } = params;
 
-    if (body.recipients.length <= 0) {
+    if (body.recipients.length === 0) {
       return this.createAndLogError({
         notificationError: {
           code: ERROR_CODES.recipientCountBelowMinimum,
