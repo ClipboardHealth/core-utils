@@ -29,7 +29,7 @@ function hasPropertyWithValue(
 function findProperty(
   objectExpression: ESTree.ObjectExpression,
   name: string,
-): ESTree.ObjectProperty | undefined {
+): ESTree.ObjectProperty | ESTree.ObjectMethodProperty | undefined {
   for (const property of objectExpression.properties) {
     if (
       property.type === "Property" &&

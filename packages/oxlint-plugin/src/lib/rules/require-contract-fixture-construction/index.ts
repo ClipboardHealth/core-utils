@@ -67,7 +67,9 @@ function unwrap(node: ESTree.Node | undefined): ESTree.Node | undefined {
   return current;
 }
 
-function propertyName(node: ESTree.MemberExpression | ESTree.ObjectProperty): string | undefined {
+function propertyName(
+  node: ESTree.MemberExpression | ESTree.ObjectProperty | ESTree.ObjectMethodProperty,
+): string | undefined {
   const property = node.type === "MemberExpression" ? node.property : node.key;
   const computed = node.computed;
   if (!computed && property.type === "Identifier") {
