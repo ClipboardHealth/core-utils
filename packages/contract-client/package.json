@@ -27,9 +27,9 @@
   },
   "devDependencies": {
     "@clipboard-health/util-ts": "5.19.2",
-    "@orpc/client": "1.17.2",
-    "@orpc/contract": "1.17.2",
-    "@orpc/openapi-client": "1.17.2",
+    "@orpc/client": "1.17.3",
+    "@orpc/contract": "1.17.3",
+    "@orpc/openapi-client": "1.17.3",
     "zod": "3.25.76"
   },
   "peerDependencies": {
