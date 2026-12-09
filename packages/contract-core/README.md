@@ -89,11 +89,15 @@ const data = {
 };
 ```
 
+`body` accepts any [Standard Schema](https://standardschema.dev), such as a Zod 3 (3.24 or later),
+Zod 4, or Zod Mini schema.
+
 The returned `{ status, data }` declaration implements Standard Schema v1. Its validator checks the
-`{ body, headers? }` envelope and the body schema synchronously, so body schemas can't use async
-refinements; Zod throws if they do. Issue paths are relative to the input, such as
+`{ body, headers? }` envelope, then validates the body with the body schema. The result is
+synchronous when the body schema's validation is synchronous, and a `Promise` otherwise, such as for
+a Zod schema with an async refinement. Issue paths are relative to the input, such as
 `["body", "message"]`. On success it
-marks a response containing the **original body**, not Zod's parsed output: extra fields, key order,
+marks a response containing the **original body**, not the body schema's output: extra fields, key order,
 and values survive; transforms, coercions, defaults, and stripping are not applied to that body.
 This is deliberately not a sanitizing parser. Only put caller-safe data in the original body and
 trusted, string-valued response headers in `headers`. Status validation remains the transport's
@@ -105,7 +109,7 @@ Server and documentation adapters use the package-root readers:
   response; ordinary `{ body }` data is not recognized. Render this body with the declared HTTP
   status only after the transport has classified the error as declared and valid. Do not send
   undeclared or invalid errors through this escape hatch.
-- `getCustomErrorBodySchema({ schema })` returns the original Zod body schema for a custom
+- `getCustomErrorBodySchema({ schema })` returns the original body schema for a custom
   declaration's `data`, so an OpenAPI generator documents the actual HTTP body rather than the
   transport envelope. Other schemas return `undefined`.
 
@@ -120,9 +124,11 @@ The brand is set at runtime only. Public types are the exported `CustomErrorDecl
 `CustomErrorBodySchema`, `CustomErrorResponse`, and `CustomErrorDocument` interfaces, so a
 consumer can emit declarations for an exported contract that uses `customError`.
 
-These APIs are tested with Zod 3.25.76, not Zod 4; other Zod versions are not covered by this
-validation suite. The existing Zod 3 peer range is unchanged. The package root has no Node.js,
-Nest, Express, or oRPC runtime imports; `@standard-schema/spec` is imported only as a type.
+These APIs are tested with Zod 3, Zod 4, and Zod Mini body schemas, all from Zod 3.25.76. They don't
+import Zod at runtime, so a bundle that imports only them from the package root includes no Zod
+code beyond the caller's own schemas. The package declares a Zod 3 peer because its other
+schemas use Zod 3; `customError` needs Zod 3.24 or later. The package root has no Node.js, Nest, Express, or oRPC runtime
+imports; `@standard-schema/spec` is imported only as a type.
 
 ### Zod schemas
 

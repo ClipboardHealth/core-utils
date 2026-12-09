@@ -2,7 +2,6 @@ import { type apiErrors, type CustomErrorBodySchema } from "@clipboard-health/co
 import { ERROR_CODES, ServiceError } from "@clipboard-health/util-ts";
 import { type COMMON_ORPC_ERROR_DEFS } from "@orpc/client";
 import { type AnySchema, type ErrorMap, type InferSchemaOutput } from "@orpc/contract";
-import { type z } from "zod";
 
 export interface ContractValidationIssue {
   path: string;
@@ -153,7 +152,7 @@ export class ContractClientUnexpectedError extends ServiceError {
 
 type ErrorBodyFromSchema<TSchema> = TSchema extends AnySchema
   ? TSchema extends CustomErrorBodySchema<infer TBodySchema>
-    ? z.output<TBodySchema>
+    ? InferSchemaOutput<TBodySchema>
     : InferSchemaOutput<TSchema>
   : InferSchemaOutput<typeof apiErrors>;
 
