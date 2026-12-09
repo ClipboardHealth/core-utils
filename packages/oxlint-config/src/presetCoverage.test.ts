@@ -129,6 +129,8 @@ describe("standalone preset coverage", () => {
             .toSorted(),
         ).toStrictEqual([
           "control.js:eslint(no-redeclare)",
+          // Reported on both the interface and the class.
+          `${fixtureName}:typescript(no-unsafe-declaration-merging)`,
           `${fixtureName}:typescript(no-unsafe-declaration-merging)`,
         ]);
       } finally {
