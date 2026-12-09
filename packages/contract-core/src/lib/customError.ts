@@ -1,5 +1,4 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { z } from "zod";
 
 /**
  * Marks custom error schemas and responses across copies of this package, such as its CommonJS and
@@ -20,23 +19,23 @@ export interface CustomErrorResponse {
 
 /** The Standard Schema a `customError` declaration validates its error data with. */
 export interface CustomErrorBodySchema<
-  BodySchema extends z.ZodType<unknown>,
-> extends StandardSchemaV1<CustomErrorDocument<z.input<BodySchema>>, CustomErrorResponse> {
+  BodySchema extends StandardSchemaV1,
+> extends StandardSchemaV1<
+  CustomErrorDocument<StandardSchemaV1.InferInput<BodySchema>>,
+  CustomErrorResponse
+> {
   readonly bodySchema: BodySchema;
 }
 
 /** A custom error declaration, for a contract's error map. */
-export interface CustomErrorDeclaration<BodySchema extends z.ZodType<unknown>> {
+export interface CustomErrorDeclaration<BodySchema extends StandardSchemaV1> {
   status: number;
   data: CustomErrorBodySchema<BodySchema>;
 }
 
-const errorDocumentSchema = z.object({
-  body: z.unknown(),
-  headers: z.record(z.string()).optional(),
-});
+type ValidationResult = StandardSchemaV1.Result<CustomErrorResponse>;
 
-export function customError<BodySchema extends z.ZodType<unknown>>(params: {
+export function customError<BodySchema extends StandardSchemaV1>(params: {
   status: number;
   body: BodySchema;
 }): CustomErrorDeclaration<BodySchema> {
@@ -51,12 +50,12 @@ export function getCustomErrorResponse(params: { data: unknown }): CustomErrorDo
 
 export function getCustomErrorBodySchema(params: {
   schema: unknown;
-}): z.ZodType<unknown> | undefined {
+}): StandardSchemaV1 | undefined {
   const { schema } = params;
   return isCustomErrorBodySchema(schema) ? schema.bodySchema : undefined;
 }
 
-function createBodySchema<BodySchema extends z.ZodType<unknown>>(
+function createBodySchema<BodySchema extends StandardSchemaV1>(
   bodySchema: BodySchema,
 ): CustomErrorBodySchema<BodySchema> {
   return brand(
@@ -65,36 +64,64 @@ function createBodySchema<BodySchema extends z.ZodType<unknown>>(
       "~standard": {
         version: 1,
         vendor: "clipboard-custom-error",
-        validate: (input) => {
+        validate: (input): ValidationResult | Promise<ValidationResult> => {
           const isResponse = isCustomErrorResponse(input);
           // Issue paths are relative to the validated input, which wraps a marked response's fields.
           const documentPath = isResponse ? ["document"] : [];
-          const document = errorDocumentSchema.safeParse(isResponse ? input.document : input);
-          if (!document.success) {
-            return {
-              issues: prefixIssuePaths({ issues: document.error.issues, prefix: documentPath }),
-            };
+          const parsed = parseDocument(isResponse ? input.document : input);
+          if ("issues" in parsed) {
+            return { issues: prefixIssuePaths({ issues: parsed.issues, prefix: documentPath }) };
           }
-          const result = bodySchema.safeParse(document.data.body);
-          if (!result.success) {
-            return {
-              issues: prefixIssuePaths({
-                issues: result.error.issues,
-                prefix: [...documentPath, "body"],
-              }),
-            };
+          const { document } = parsed;
+
+          function toResult(result: StandardSchemaV1.Result<unknown>): ValidationResult {
+            if (result.issues) {
+              return {
+                issues: prefixIssuePaths({
+                  issues: result.issues,
+                  prefix: [...documentPath, "body"],
+                }),
+              };
+            }
+            return { value: createResponse(document) };
           }
-          return {
-            value: createResponse({
-              body: document.data.body,
-              ...(document.data.headers ? { headers: document.data.headers } : {}),
-            }),
-          };
+
+          const result = bodySchema["~standard"].validate(document.body);
+          return result instanceof Promise ? result.then(toResult) : toResult(result);
         },
       },
     },
     "schema",
   );
+}
+
+function parseDocument(
+  input: unknown,
+): { document: CustomErrorDocument } | { issues: StandardSchemaV1.Issue[] } {
+  if (!isPlainObject(input)) {
+    return { issues: [{ message: "Expected an object", path: [] }] };
+  }
+  const { body, headers } = input;
+  if (headers === undefined) {
+    return { document: { body } };
+  }
+  if (!isPlainObject(headers)) {
+    return { issues: [{ message: "Expected an object of string values", path: ["headers"] }] };
+  }
+  const stringHeaders: Record<string, string> = {};
+  const issues: StandardSchemaV1.Issue[] = [];
+  for (const [name, value] of Object.entries(headers)) {
+    if (typeof value === "string") {
+      stringHeaders[name] = value;
+    } else {
+      issues.push({ message: "Expected a string", path: ["headers", name] });
+    }
+  }
+  return issues.length > 0 ? { issues } : { document: { body, headers: stringHeaders } };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function createResponse(document: CustomErrorDocument): CustomErrorResponse {
@@ -106,11 +133,11 @@ function brand<T extends object>(value: T, kind: "schema" | "response"): T {
 }
 
 function prefixIssuePaths(params: {
-  issues: z.ZodIssue[];
+  issues: readonly StandardSchemaV1.Issue[];
   prefix: string[];
 }): StandardSchemaV1.Issue[] {
   const { issues, prefix } = params;
-  return issues.map((issue) => ({ ...issue, path: [...prefix, ...issue.path] }));
+  return issues.map((issue) => ({ ...issue, path: [...prefix, ...(issue.path ?? [])] }));
 }
 
 function isCustomErrorResponse(data: unknown): data is CustomErrorResponse {
@@ -125,7 +152,7 @@ function isCustomErrorResponse(data: unknown): data is CustomErrorResponse {
 
 function isCustomErrorBodySchema(
   schema: unknown,
-): schema is CustomErrorBodySchema<z.ZodType<unknown>> {
+): schema is CustomErrorBodySchema<StandardSchemaV1> {
   return (
     typeof schema === "object" &&
     schema !== null &&

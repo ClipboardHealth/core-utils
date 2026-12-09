@@ -1,6 +1,8 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { expectTypeOf } from "vitest";
 import { z } from "zod";
+import { z as zodV4 } from "zod/v4";
+import * as zodMini from "zod/v4-mini";
 
 import { apiErrors, customError, getCustomErrorBodySchema, getCustomErrorResponse } from "../index";
 
@@ -84,6 +86,8 @@ describe(customError, () => {
     { body: { message: "missing id", errors: [{ status: "403", code: "forbidden" }] } },
     { body, headers: { "retry-after": 30 } },
     { body, headers: null },
+    { body, headers: ["30"] },
+    [body],
   ])("rejects invalid data without marking it as validated: %j", async (input) => {
     const result = await declaration.data["~standard"].validate(input);
 
@@ -107,15 +111,25 @@ describe(customError, () => {
     },
   );
 
-  it("throws on an async body refinement, which synchronous validation can't run", () => {
-    const schema = z.object({ message: z.string().refine(async () => true) });
+  it("resolves asynchronously when the body schema has an async refinement", async () => {
+    const schema = z.object({
+      message: z.string().refine(async (message) => message.length > 0),
+    });
+    const data = customError({ status: 422, body: schema }).data;
+    const original = { message: "x" };
 
-    const validate = (): unknown =>
-      customError({ status: 422, body: schema }).data["~standard"].validate({
-        body: { message: "x" },
-      });
+    const accepted = data["~standard"].validate({ body: original });
+    const rejected = data["~standard"].validate({ body: { message: "" } });
 
-    expect(validate).toThrow(/async refinement/i);
+    expect(accepted).toBeInstanceOf(Promise);
+    const acceptedResult = await accepted;
+    expect(acceptedResult.issues).toBeUndefined();
+    if (!acceptedResult.issues) {
+      expect(getCustomErrorResponse({ data: acceptedResult.value })?.body).toBe(original);
+    }
+    expect((await rejected).issues?.map((issue) => issue.path)).toStrictEqual([
+      ["body", "message"],
+    ]);
   });
 
   it.each([
@@ -205,5 +219,45 @@ describe(customError, () => {
         expect(getCustomErrorBodySchema({ schema: repeated.value })).toBeUndefined();
       }
     }
+  });
+
+  describe.each([
+    {
+      name: "Zod 4",
+      schema: zodV4.object({ message: zodV4.string(), attempt: zodV4.number().optional() }),
+    },
+    {
+      name: "Zod 4 Mini",
+      schema: zodMini.object({
+        message: zodMini.string(),
+        attempt: zodMini.optional(zodMini.number()),
+      }),
+    },
+  ])("with a $name body schema", ({ schema }) => {
+    const data = customError({ status: 422, body: schema }).data;
+
+    it("accepts a valid body and keeps the original", async () => {
+      const original = { message: "keep", extra: true };
+      const result = await data["~standard"].validate({ body: original });
+
+      expect(result.issues).toBeUndefined();
+      if (!result.issues) {
+        expect(getCustomErrorResponse({ data: result.value })?.body).toBe(original);
+      }
+      expect(getCustomErrorBodySchema({ schema: data })).toBe(schema);
+    });
+
+    it("reports body issues under body", async () => {
+      const result = await data["~standard"].validate({ body: { message: 1 } });
+
+      expect(result.issues?.map((issue) => issue.path)).toStrictEqual([["body", "message"]]);
+    });
+
+    it("infers the declared body input", () => {
+      expectTypeOf<StandardSchemaV1.InferInput<typeof data>>().toEqualTypeOf<{
+        body: { message: string; attempt?: number | undefined };
+        headers?: Record<string, string>;
+      }>();
+    });
   });
 });
