@@ -87,7 +87,6 @@ describe(customError, () => {
     { body, headers: { "retry-after": 30 } },
     { body, headers: null },
     { body, headers: ["30"] },
-    [body],
   ])("rejects invalid data without marking it as validated: %j", async (input) => {
     const result = await declaration.data["~standard"].validate(input);
 
@@ -130,6 +129,33 @@ describe(customError, () => {
     expect((await rejected).issues?.map((issue) => issue.path)).toStrictEqual([
       ["body", "message"],
     ]);
+  });
+
+  it.each([[{ body }], "text", null])(
+    "rejects a non-object envelope even when the body schema accepts anything: %j",
+    async (input) => {
+      const result = await customError({ status: 400, body: z.unknown() }).data[
+        "~standard"
+      ].validate(input);
+
+      expect(result.issues?.map((issue) => issue.path)).toStrictEqual([[]]);
+    },
+  );
+
+  it("prefixes body issues that have no path", async () => {
+    const pathless: StandardSchemaV1<string> = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: () => ({ issues: [{ message: "Rejected" }] }),
+      },
+    };
+
+    const result = await customError({ status: 400, body: pathless }).data["~standard"].validate({
+      body: "x",
+    });
+
+    expect(result.issues).toStrictEqual([{ message: "Rejected", path: ["body"] }]);
   });
 
   it.each([

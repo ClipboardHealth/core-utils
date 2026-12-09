@@ -126,8 +126,8 @@ consumer can emit declarations for an exported contract that uses `customError`.
 
 These APIs are tested with Zod 3, Zod 4, and Zod Mini body schemas, all from Zod 3.25.76. They don't
 import Zod at runtime, so a bundle that imports only them from the package root includes no Zod
-code beyond the caller's own schemas. The Zod 3 peer range is unchanged because the package's
-other schemas still use Zod 3. The package root has no Node.js, Nest, Express, or oRPC runtime
+code beyond the caller's own schemas. The package declares a Zod 3 peer because its other
+schemas use Zod 3; `customError` needs Zod 3.24 or later. The package root has no Node.js, Nest, Express, or oRPC runtime
 imports; `@standard-schema/spec` is imported only as a type.
 
 ### Zod schemas
