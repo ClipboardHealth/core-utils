@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@clipboard-health/testing-core": "2.14.3",
-    "libphonenumber-js": "1.13.17"
+    "libphonenumber-js": "1.13.18"
   },
   "peerDependencies": {
     "libphonenumber-js": "^1.12"
