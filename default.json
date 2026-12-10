@@ -1,11 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Clipboard's default Renovate configuration.",
-  "extends": [
-    "config:best-practices",
-    ":enableVulnerabilityAlertsWithLabel(SECURITY)",
-    ":preserveSemverRanges"
-  ],
+  "extends": ["config:best-practices", ":enableVulnerabilityAlerts", ":preserveSemverRanges"],
   "schedule": ["* 0-3 * * 2-5"],
   "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
   "platformAutomerge": true,
@@ -321,7 +317,7 @@
   "prHourlyLimit": 5,
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "description": "Vulnerability fixes carry the SECURITY label from :enableVulnerabilityAlertsWithLabel(SECURITY). Put patch and minor vulnerability fixes for devDependencies on one shared branch, so a repository gets one PR for them instead of one per package. They ship nothing to production and already automerge. Every other vulnerability fix, including runtime dependencies and any major, keeps its own branch, so one risky fix does not hold back the rest. Renovate forces this vulnerabilityAlerts config over packageRules, including groupName, so the grouping has to come from the branch topic here: updates with the same branch name share a branch. The shared branch is titled by its first package, so its commit action names the group. The topic is left alone, so other fixes keep their manager's wording, such as \"module x\" for Go or \"x action\" for GitHub Actions; vulnerability fixes are always patch, minor or major updates, whose action is \"Update\". commitBodyTable lists each package a vulnerability commit changes.",
+    "description": "Vulnerability fixes carry no label, because a label added after Renovate opens the PR fires a labeled event that restarts its CI and cancels the first run, and Renovate will not merge a branch with a cancelled or failed check run. Their titles still end in Renovate's default commitMessageSuffix: [security] with semantic commits, else [SECURITY]. Put patch and minor vulnerability fixes for devDependencies on one shared branch, so a repository gets one PR for them instead of one per package. They ship nothing to production and already automerge. Every other vulnerability fix, including runtime dependencies and any major, keeps its own branch, so one risky fix does not hold back the rest. Renovate forces this vulnerabilityAlerts config over packageRules, including groupName, so the grouping has to come from the branch topic here: updates with the same branch name share a branch. The shared branch is titled by its first package, so its commit action names the group. The topic is left alone, so other fixes keep their manager's wording, such as \"module x\" for Go or \"x action\" for GitHub Actions; vulnerability fixes are always patch, minor or major updates, whose action is \"Update\". commitBodyTable lists each package a vulnerability commit changes.",
     "semanticCommitType": "fix",
     "branchTopic": "{{#if (and (equals depType 'devDependencies') (or (equals updateType 'patch') (equals updateType 'minor')))}}dev-dependencies-vulnerabilities{{else}}{{{datasource}}}-{{{depNameSanitized}}}-vulnerability{{/if}}",
     "commitMessageAction": "{{#if (and (equals depType 'devDependencies') (or (equals updateType 'patch') (equals updateType 'minor')))}}Update devDependencies vulnerability fixes, including{{else}}Update{{/if}}",
