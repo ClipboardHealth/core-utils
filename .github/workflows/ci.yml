@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "renovate/**"]
+    branches: [main]
   pull_request:
   # Recovery: restart-release dispatches this when main moves during a release. Also usable by hand.
   workflow_dispatch:
