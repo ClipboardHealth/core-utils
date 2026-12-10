@@ -25,6 +25,12 @@ export default {
       label: "Override uses syntax unsupported by syncpack.",
     },
     {
+      dependencies: ["zod"],
+      dependencyTypes: ["peer"],
+      packages: ["@clipboard-health/contract-client"],
+      label: "contract-client peers on the zod release services standardize on (^3.25.76).",
+    },
+    {
       dependencyTypes: ["peer"],
       specifierTypes: ["range", "range-complex", "range-major", "range-minor"],
       label: "Allow for flexible peer dependency versions.",

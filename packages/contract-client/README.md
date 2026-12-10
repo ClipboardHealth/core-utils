@@ -15,7 +15,7 @@ Typed clients for Clipboard service contracts. `createContractClient` preserves 
 ## Install
 
 ```bash
-npm install @clipboard-health/contract-client @clipboard-health/util-ts @orpc/client @orpc/contract @orpc/openapi-client zod@^3
+npm install @clipboard-health/contract-client @clipboard-health/contract-core@^5 @clipboard-health/util-ts @orpc/client@^1.17.3 @orpc/contract@^1.17.3 @orpc/openapi-client@^1.17.3 zod@^3.25.76
 ```
 
 ## Usage
