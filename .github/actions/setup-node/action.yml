@@ -7,7 +7,9 @@ description: |
   - Validates repo configuration;
   - Installs Node.js and npm from mise.toml;
   - Aligns npm version with engines.npm;
-  - Caches ~/.npm (download cache);
+  - Caches ~/.npm (download cache) and the mise install directory, in the
+    `cbh-ci-cache` S3 bucket when the caller's job can assume the CI cache role
+    (it needs `id-token: write`), otherwise in the GitHub Actions cache;
   - Runs `npm ci` for deterministic installs.
 
 inputs:
@@ -54,13 +56,45 @@ runs:
           exit 1
         fi
 
+    # Fork PRs get no OIDC token, so the role can't be assumed. runs-on/cache then falls back to
+    # the GitHub Actions cache because RUNS_ON_S3_BUCKET_CACHE stays unset.
+    - name: Assume CI cache role
+      id: ci-cache-credentials
+      continue-on-error: true
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      with:
+        role-to-assume: arn:aws:iam::343218193418:role/core-utils-gha-ci-cache
+        aws-region: us-west-2
+
+    - name: Use the S3 CI cache
+      if: steps.ci-cache-credentials.outcome == 'success'
+      shell: bash
+      run: echo "RUNS_ON_S3_BUCKET_CACHE=cbh-ci-cache" >> "$GITHUB_ENV"
+
+    # mise-action's built-in cache always uses the GitHub Actions cache. The key hashes this file
+    # so a mise version bump starts a new entry.
+    - name: Restore mise cache
+      uses: runs-on/cache/restore@a10d0f887093e2bc9de875be9edf8ab98c94a154 # v4.3.0
+      id: mise-cache
+      with:
+        path: ~/.local/share/mise
+        key: ${{ runner.os }}-mise-${{ runner.arch }}-${{ hashFiles('.github/actions/setup-node/action.yml', 'mise.toml') }}
+
     - name: Install tools from mise.toml
       uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       with:
         version: 2026.12.1
         install_args: node npm
+        cache: false
       env:
         MISE_USE_VERSIONS_HOST: "false"
+
+    - name: Save mise cache
+      if: steps.mise-cache.outputs.cache-hit != 'true'
+      uses: runs-on/cache/save@a10d0f887093e2bc9de875be9edf8ab98c94a154 # v4.3.0
+      with:
+        path: ~/.local/share/mise
+        key: ${{ steps.mise-cache.outputs.cache-primary-key }}
 
     - name: Validate engines field
       shell: bash
@@ -144,7 +178,7 @@ runs:
         fi
 
     - name: Restore ~/.npm cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: runs-on/cache/restore@a10d0f887093e2bc9de875be9edf8ab98c94a154 # v4.3.0
       id: npm-cache
       with:
         path: ~/.npm
@@ -170,7 +204,7 @@ runs:
 
     - name: Save ~/.npm cache
       if: steps.npm-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: runs-on/cache/save@a10d0f887093e2bc9de875be9edf8ab98c94a154 # v4.3.0
       with:
         path: ~/.npm
         key: ${{ steps.npm-cache.outputs.cache-primary-key }}
