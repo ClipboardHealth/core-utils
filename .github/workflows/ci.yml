@@ -21,6 +21,10 @@ env:
 jobs:
   pull-request:
     if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
     runs-on: [self-hosted, cb-ephemeral-2-cores]
     timeout-minutes: 15
     steps:
