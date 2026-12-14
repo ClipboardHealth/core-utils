@@ -17,6 +17,7 @@ ESLint.
 - `no-cross-contract-imports`
 - `no-parallel-mongo-session-ops`
 - `no-raw-color`
+- `no-raw-typography`
 - `no-tests-in-contract-packages`
 - `no-unindexable-mongo-regex`
 - `require-contract-fixture-construction`
@@ -86,6 +87,60 @@ with a reason that says why it needs a raw color:
 
 ```ts
 // oxlint-disable-next-line @clipboard-health/no-raw-color -- <reason>
+```
+
+`no-raw-typography` is opt-in. It reports literal values on `fontSize`, `fontWeight`, `fontFamily`,
+`lineHeight`, `letterSpacing` and `font` in style objects. A style object is:
+
+- any object inside a JSX attribute expression: `sx={{}}`, `sx={(theme) => ({})}`, `sx={[...]}`,
+  `style={{}}`
+- an object argument of `styled()`, `styled.x()`, `styled(X)()`, `css()`, or vanilla-extract
+  `style()` and `styleVariants()`
+- the initializer of a variable typed `SxProps` or `CSSProperties`, or whose name contains `sx`,
+  `style` or `css` in any case, and an object cast or `satisfies` with one of those types
+- any object nested in one of these, such as selectors (`"&:hover": {}`) and breakpoint values
+  (`fontSize: { xs: 12, md: 14 }`)
+
+A literal is a number, a string, a negative number, or a template literal without substitutions.
+Both branches of a ternary are checked, and each literal is a separate report. That covers keyword
+weights such as `"bold"`, numeric `400`, unitless `lineHeight: 1`, and every literal `fontFamily`,
+including `monospace`. These pass:
+
+- `0`
+- `inherit`, `initial`, `unset` and `normal`
+- identifiers and member expressions, such as `tokens.typography.bodyMd.fontSize`,
+  `theme.typography.body2.fontSize` or `FONT_FAMILY`
+- strings containing `var(--`
+- MUI's `typography: "body2"` variant key
+- CSS text in tagged templates, such as `` styled.div`font-size: 14px;` ``
+- computed keys
+
+The rule has no fixer: a px value maps to a text style only together with its line height and
+weight. Use `<Text variant>` or `tokens.typography.<style>`. For weights, use
+`tokens.typography.<style>.fontWeight` for regular (400) and
+`tokens.typography.emphasis.{medium,semibold,bold}` for 500, 600 and 700. There is no standalone
+400 token: 400 is the base weight of the body and caption styles.
+
+| Style                    | Font size (px) | Line height (px) | Weight        |
+| ------------------------ | -------------- | ---------------- | ------------- |
+| `h1`                     | 48             | 56               | 500           |
+| `h2`                     | 40             | 48               | 500           |
+| `h3`                     | 32             | 36               | 500           |
+| `h4`                     | 24             | 32               | 600           |
+| `h5`                     | 20             | 28               | 600           |
+| `h6`                     | 18             | 24               | 600           |
+| `bodyLg`                 | 16             | 24               | 400           |
+| `bodyMd`, `monoBodyMd`   | 14             | 20               | 400           |
+| `bodySm`, `monoBodySm`   | 12             | 16               | 400           |
+| `caption`, `monoCaption` | 11             | 16               | 400           |
+| `micro`, `monoMicro`     | 10             | 12               | 600, mono 400 |
+
+`display1` to `display6` change size by breakpoint, from 36/48 px down to 18/24 px on mobile, with
+weight 500. Scope theme files out with `overrides` or `ignorePatterns`. Disable a single exception
+with a reason that says why it needs a raw value:
+
+```ts
+// oxlint-disable-next-line @clipboard-health/no-raw-typography -- <reason>
 ```
 
 `require-to-declared-error` is opt-in while services adopt oRPC. In a handler passed to oRPC's
