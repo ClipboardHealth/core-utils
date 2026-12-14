@@ -11,6 +11,7 @@ const expectedCodes = [
   "clipboard(no-cross-contract-imports)",
   "clipboard(no-raw-color)",
   "clipboard(no-tests-in-contract-packages)",
+  "clipboard(require-assign-inline-vars-contract)",
   "clipboard(require-contract-fixture-construction)",
   "clipboard(require-contract-response-parse)",
   "clipboard(require-http-module-factory)",

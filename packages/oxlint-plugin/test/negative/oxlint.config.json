@@ -24,6 +24,10 @@
       "rules": { "clipboard/no-tests-in-contract-packages": "error" }
     },
     {
+      "files": ["contract-package/inline-vars.ts"],
+      "rules": { "clipboard/require-assign-inline-vars-contract": "error" }
+    },
+    {
       "files": ["contract-package/testUtils/mocks.ts"],
       "rules": { "clipboard/require-contract-fixture-construction": "error" }
     },
