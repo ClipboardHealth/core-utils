@@ -55,6 +55,14 @@ ruleTester.run("no-raw-typography", rule, {
       name: "unrelated call",
       code: "const theme = createTheme({ typography: { fontSize: 14 } });",
     },
+    {
+      name: "non-style variable inside a JSX attribute callback",
+      code: "<Box sx={() => { const base = { fontSize: 14 }; return base; }} />;",
+    },
+    {
+      name: "responsive array of allowed values",
+      code: "<Box sx={{ fontSize: [0, null, tokens.typography.bodyMd.fontSize] }} />;",
+    },
     { name: "destructuring default", code: "const { fontSize = 12 } = props;" },
     { name: "non-typography property", code: '<Box sx={{ color: "red", padding: 12 }} />;' },
   ],
@@ -145,6 +153,11 @@ ruleTester.run("no-raw-typography", rule, {
       errors: [rawTypography("fontSize", "12"), rawTypography("fontSize", "14")],
     },
     {
+      name: "responsive array values",
+      code: "<Box sx={{ fontSize: [12, null, 14] }} />;",
+      errors: [rawTypography("fontSize", "12"), rawTypography("fontSize", "14")],
+    },
+    {
       name: "both ternary branches",
       code: "<Box sx={{ fontSize: isBig ? 16 : 14 }} />;",
       errors: [rawTypography("fontSize", "16"), rawTypography("fontSize", "14")],
@@ -197,6 +210,18 @@ ruleTester.run("no-raw-typography", rule, {
     {
       name: "object satisfying CSSProperties",
       code: "const label = { fontSize: 12 } satisfies CSSProperties;",
+      errors: [rawTypography("fontSize", "12")],
+    },
+    {
+      name: "object asserted as CSSProperties with angle brackets",
+      code: "const label = <CSSProperties>{ fontSize: 12 };",
+      languageOptions: { parserOptions: { lang: "ts" } },
+      errors: [rawTypography("fontSize", "12")],
+    },
+    {
+      name: "value asserted with angle brackets",
+      code: "const titleStyle = { fontSize: <number>12 };",
+      languageOptions: { parserOptions: { lang: "ts" } },
       errors: [rawTypography("fontSize", "12")],
     },
     {

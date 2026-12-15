@@ -100,7 +100,10 @@ with a reason that says why it needs a raw color:
 - the initializer of a variable typed `SxProps` or `CSSProperties`, or whose name contains `sx`,
   `style` or `css` in any case, and an object cast or `satisfies` with one of those types
 - any object nested in one of these, such as selectors (`"&:hover": {}`) and breakpoint values
-  (`fontSize: { xs: 12, md: 14 }`)
+  (`fontSize: { xs: 12, md: 14 }` or `fontSize: [12, 14]`)
+
+An object assigned to a variable needs a matching variable name, type or cast, even inside a JSX
+attribute expression: `sx={() => { const base = { fontSize: 14 }; return base; }}` is not reported.
 
 A literal is a number, a string, a negative number, or a template literal without substitutions.
 Both branches of a ternary are checked, and each literal is a separate report. That covers keyword

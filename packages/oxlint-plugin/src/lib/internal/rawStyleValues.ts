@@ -76,8 +76,14 @@ function collectRawLiterals(value: ESTree.Node, options: RawStyleValueOptions): 
     }
     case "TSAsExpression":
     case "TSSatisfiesExpression":
+    case "TSTypeAssertion":
     case "ParenthesizedExpression": {
       return collectRawLiterals(value.expression, options);
+    }
+    case "ArrayExpression": {
+      return value.elements.flatMap((element) =>
+        element === null ? [] : collectRawLiterals(element, options),
+      );
     }
     case "ObjectExpression": {
       return value.properties.flatMap((nested) =>
@@ -114,7 +120,8 @@ function isInStyleContext(object: ESTree.ObjectExpression): boolean {
         break;
       }
       case "TSAsExpression":
-      case "TSSatisfiesExpression": {
+      case "TSSatisfiesExpression":
+      case "TSTypeAssertion": {
         if (isStyleType(ancestor.typeAnnotation)) {
           return true;
         }
