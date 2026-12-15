@@ -12,6 +12,7 @@ describe("oxlint plugin", () => {
       "no-raw-color",
       "no-tests-in-contract-packages",
       "no-unindexable-mongo-regex",
+      "require-assign-inline-vars-contract",
       "require-contract-fixture-construction",
       "require-contract-response-parse",
       "require-http-module-factory",

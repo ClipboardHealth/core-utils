@@ -7,6 +7,7 @@ import noParallelMongoSessionOps from "./lib/rules/no-parallel-mongo-session-ops
 import noRawColor from "./lib/rules/no-raw-color";
 import noTestsInContractPackages from "./lib/rules/no-tests-in-contract-packages";
 import noUnindexableMongoRegex from "./lib/rules/no-unindexable-mongo-regex";
+import requireAssignInlineVarsContract from "./lib/rules/require-assign-inline-vars-contract";
 import requireContractFixtureConstruction from "./lib/rules/require-contract-fixture-construction";
 import requireContractResponseParse from "./lib/rules/require-contract-response-parse";
 import requireHttpModuleFactory from "./lib/rules/require-http-module-factory";
@@ -25,6 +26,7 @@ export const rules = {
   "no-raw-color": noRawColor,
   "no-tests-in-contract-packages": noTestsInContractPackages,
   "no-unindexable-mongo-regex": noUnindexableMongoRegex,
+  "require-assign-inline-vars-contract": requireAssignInlineVarsContract,
   "require-contract-fixture-construction": requireContractFixtureConstruction,
   "require-contract-response-parse": requireContractResponseParse,
   "require-http-module-factory": requireHttpModuleFactory,
