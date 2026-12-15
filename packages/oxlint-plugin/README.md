@@ -20,6 +20,7 @@ ESLint.
 - `no-raw-typography`
 - `no-tests-in-contract-packages`
 - `no-unindexable-mongo-regex`
+- `require-assign-inline-vars-contract`
 - `require-contract-fixture-construction`
 - `require-contract-response-parse`
 - `require-http-module-factory`
@@ -142,6 +143,22 @@ with a reason that says why it needs a raw value:
 ```ts
 // oxlint-disable-next-line @clipboard-health/no-raw-typography -- <reason>
 ```
+
+`require-assign-inline-vars-contract` is opt-in. It reports a call to `assignInlineVars` from
+`@vanilla-extract/dynamic` with fewer than two arguments. The one-argument form,
+`assignInlineVars({ [vars.a]: x })`, compiles when a variable the styles read is left out, and the
+unset variable fails silently in CSS. Declare the variables with `createThemeContract` and pass the
+contract first, so `values` is typed against it:
+
+```ts
+// box.css.ts
+export const boxVars = createThemeContract({ hoverBackground: null });
+
+// box.tsx
+<div style={assignInlineVars(boxVars, { hoverBackground: color })} />
+```
+
+Named, renamed and namespace imports are checked. A call with spread arguments is not reported.
 
 `require-to-declared-error` is opt-in while services adopt oRPC. In a handler passed to oRPC's
 `implement(...).handler()`, every `throw` in a branch that handles a failed `ServiceResult` must
