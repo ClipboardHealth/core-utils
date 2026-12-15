@@ -5,6 +5,7 @@ import noCrossContractImports from "./lib/rules/no-cross-contract-imports";
 import noEmptyBooleanCall from "./lib/rules/no-empty-boolean-call";
 import noParallelMongoSessionOps from "./lib/rules/no-parallel-mongo-session-ops";
 import noRawColor from "./lib/rules/no-raw-color";
+import noRawTypography from "./lib/rules/no-raw-typography";
 import noTestsInContractPackages from "./lib/rules/no-tests-in-contract-packages";
 import noUnindexableMongoRegex from "./lib/rules/no-unindexable-mongo-regex";
 import requireAssignInlineVarsContract from "./lib/rules/require-assign-inline-vars-contract";
@@ -24,6 +25,7 @@ export const rules = {
   "no-cross-contract-imports": noCrossContractImports,
   "no-parallel-mongo-session-ops": noParallelMongoSessionOps,
   "no-raw-color": noRawColor,
+  "no-raw-typography": noRawTypography,
   "no-tests-in-contract-packages": noTestsInContractPackages,
   "no-unindexable-mongo-regex": noUnindexableMongoRegex,
   "require-assign-inline-vars-contract": requireAssignInlineVarsContract,
