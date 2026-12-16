@@ -6,6 +6,11 @@
       "enabled": false,
       "matchManagers": ["npm"],
       "matchPackageNames": ["decamelize", "tslib"]
+    },
+    {
+      "description": "Anthropic publishes the SDK's platform packages, such as @anthropic-ai/claude-agent-sdk-win32-arm64, up to two days after the SDK itself. Renovate ages only the SDK, so after 7 days npm's min-release-age still drops the newer platform package from the lockfile and `npm ci` fails. Waiting 10 days lets every platform package clear npm's 7-day cutoff too.",
+      "matchPackageNames": ["@anthropic-ai/claude-agent-sdk"],
+      "minimumReleaseAge": "10 days"
     }
   ]
 }
