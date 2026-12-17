@@ -55,7 +55,14 @@ ruleTester.run("no-raw-color", rule, {
     {
       name: "three-digit hex",
       code: 'const color = "#fff";',
-      errors: [{ ...rawColor("#fff"), line: 1, column: 16 }],
+      errors: [
+        {
+          message:
+            'Raw color "#fff". Use a `tokens.color.*` token in TypeScript or a `var(--cb-color-*)` variable in CSS instead.',
+          line: 1,
+          column: 16,
+        },
+      ],
     },
     {
       name: "four-digit hex",

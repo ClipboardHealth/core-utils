@@ -36,12 +36,13 @@ const rule = defineRule({
   meta: {
     type: "suggestion",
     docs: {
-      description: "Disallow raw color literals; use theme color tokens instead",
+      description: "Disallow raw color literals; use design-system color tokens instead",
       url: "https://github.com/ClipboardHealth/core-utils/tree/main/packages/oxlint-plugin/src/lib/rules/no-raw-color",
     },
     schema: [],
     messages: {
-      rawColor: 'Raw color "{{color}}". Use a theme color token instead.',
+      rawColor:
+        'Raw color "{{color}}". Use a `tokens.color.*` token in TypeScript or a `var(--cb-color-*)` variable in CSS instead.',
     },
   },
   create(context) {
