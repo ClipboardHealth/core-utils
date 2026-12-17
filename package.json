@@ -56,7 +56,7 @@
     "husky": "9.1.7",
     "jscpd": "5.4.3",
     "jsonc-eslint-parser": "3.3.2",
-    "knip": "6.54.0",
+    "knip": "6.55.0",
     "lint-staged": "17.7.0",
     "markdownlint-cli2": "0.24.2",
     "nx": "23.2.1",
