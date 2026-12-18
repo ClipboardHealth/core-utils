@@ -240,10 +240,17 @@ Consumers could lose type safety because that path depended on the publisher's i
 A source import can change what the compiler emits. This check verifies the declarations that
 consumers actually install.
 
-Install `@clipboard-health/oxlint-plugin` and `typescript` (5.9 or 6.x) as workspace
-**dev dependencies**. Only the verifier needs the TypeScript peer. In CI, build first, then
-check each publishable contract, flag and message package from the repository root. Replace
-the example paths below with your workspace paths.
+Install `@clipboard-health/oxlint-plugin` as a workspace **dev dependency**. Only the
+verifier loads the TypeScript compiler API. It tries `@typescript/typescript6` first, then
+`typescript` if it provides the API.
+
+- With TypeScript 7, keep your current compiler and run `npm install -D @typescript/typescript6`
+  in the workspace root. TypeScript 7 alone lacks the compiler API the verifier uses.
+- With TypeScript 5.9 or 6.x, no extra install is needed. This includes a `typescript` alias
+  such as `npm:@typescript/typescript6@6.0.2`.
+
+In CI, build first, then check each publishable contract, flag and message package from the
+repository root. Replace the example paths below with your workspace paths.
 
 ```sh
 set -e
@@ -274,8 +281,9 @@ re-exports, `import()` types, `require` references or triple-slash directives.
 - Zod imports outside `zod`, `zod/v3`, `zod/v4`, `zod/v4/core`, `zod/v4/mini`, `zod/mini` and
   `zod/locales`. Exceptions cannot bypass path, protocol (including `node:`) or Zod restrictions.
 
-A clean scan exits 0. Invalid arguments or unreadable input exit 2. The JSON report matches
-the programmatic API. Each finding includes the file, one-based line, specifier and reason.
+A clean scan exits 0. Invalid arguments, unreadable input or a missing compiler API exit 2.
+The JSON report matches the programmatic API. Each finding includes the file, one-based
+line, specifier and reason.
 
 ```ts
 import { verifyPackageDeclarations } from "@clipboard-health/oxlint-plugin";

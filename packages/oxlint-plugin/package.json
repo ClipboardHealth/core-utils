@@ -32,12 +32,17 @@
     "tslib": "2.8.1"
   },
   "devDependencies": {
+    "@typescript/typescript6": "6.0.2",
     "oxlint": "1.97.0"
   },
   "peerDependencies": {
-    "typescript": ">=5.9.0 <7"
+    "@typescript/typescript6": "^6.0.2",
+    "typescript": ">=5.9.0"
   },
   "peerDependenciesMeta": {
+    "@typescript/typescript6": {
+      "optional": true
+    },
     "typescript": {
       "optional": true
     }

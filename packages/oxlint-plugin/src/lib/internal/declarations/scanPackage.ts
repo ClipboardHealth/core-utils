@@ -1,5 +1,6 @@
+import type TypeScript from "@typescript/typescript6";
+import { createRequire } from "node:module";
 import { posix as path } from "node:path";
-import ts from "typescript";
 
 import type {
   DeclarationFinding,
@@ -7,6 +8,7 @@ import type {
   VerifyPackageDeclarationsOptions,
 } from "../../verifyPackageDeclarations";
 import { isPlainObject } from "../json";
+import { loadCompiler } from "./loadCompiler";
 import { DECLARATION, readPackage } from "./readPackage";
 
 const ROOT = "/package/";
@@ -19,9 +21,10 @@ const ZOD_IMPORTS = new Set([
   "zod/mini",
   "zod/locales",
 ]);
-const COMPILER_OPTIONS = { moduleResolution: ts.ModuleResolutionKind.NodeNext };
 
 export function scanPackage(options: VerifyPackageDeclarationsOptions): DeclarationReport {
+  const ts = loadCompiler(createRequire(__filename));
+  const compilerOptions = { moduleResolution: ts.ModuleResolutionKind.NodeNext };
   const files = readPackage(options.packagePath);
   const manifest: unknown = JSON.parse(files.get("/package/package.json") ?? "null");
   if (!isPlainObject(manifest) || typeof manifest["name"] !== "string") {
@@ -34,7 +37,7 @@ export function scanPackage(options: VerifyPackageDeclarationsOptions): Declarat
       .flatMap(Object.keys),
   );
   // Resolve against the archive alone. A file in the checkout can be missing from the publication.
-  const host: ts.ModuleResolutionHost = {
+  const host: TypeScript.ModuleResolutionHost = {
     fileExists: (file) => files.has(file),
     readFile: (file) => files.get(file),
   };
@@ -46,10 +49,12 @@ export function scanPackage(options: VerifyPackageDeclarationsOptions): Declarat
     }
     count++;
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
-    const mode = ts.getImpliedNodeFormatForFile(file, undefined, host, COMPILER_OPTIONS);
-    visitSpecifiers(source, (reference) => {
+    const mode = ts.getImpliedNodeFormatForFile(file, undefined, host, compilerOptions);
+    visitSpecifiers(ts, source, (reference) => {
       const { specifier, position } = reference;
       const reason = checkSpecifier({
+        ts,
+        compilerOptions,
         reference,
         file,
         host,
@@ -82,14 +87,17 @@ interface Reference {
 }
 
 function checkSpecifier(params: {
+  ts: typeof TypeScript;
+  compilerOptions: TypeScript.CompilerOptions;
   reference: Reference;
   file: string;
-  host: ts.ModuleResolutionHost;
-  mode: ts.ResolutionMode;
+  host: TypeScript.ModuleResolutionHost;
+  mode: TypeScript.ResolutionMode;
   dependencies: Set<string>;
   allowedSpecifiers: readonly string[];
 }): string | undefined {
-  const { reference, file, host, mode, dependencies, allowedSpecifiers } = params;
+  const { ts, compilerOptions, reference, file, host, mode, dependencies, allowedSpecifiers } =
+    params;
   const { specifier } = reference;
   if (/(^|\/)(node_modules|\.pnpm)(\/|$)|\\|^([a-z][\w+.-]*:|\/)/i.test(specifier)) {
     return "filesystem or protocol specifier";
@@ -102,7 +110,7 @@ function checkSpecifier(params: {
     const resolved =
       reference.kind === "path"
         ? target
-        : ts.resolveModuleName(specifier, file, COMPILER_OPTIONS, host, undefined, undefined, mode)
+        : ts.resolveModuleName(specifier, file, compilerOptions, host, undefined, undefined, mode)
             .resolvedModule?.resolvedFileName;
     if (!resolved?.startsWith(ROOT) || !host.fileExists(resolved)) {
       return "missing or external relative target";
@@ -124,7 +132,11 @@ function checkSpecifier(params: {
   return undefined;
 }
 
-function visitSpecifiers(source: ts.SourceFile, check: (reference: Reference) => void): void {
+function visitSpecifiers(
+  ts: typeof TypeScript,
+  source: TypeScript.SourceFile,
+  check: (reference: Reference) => void,
+): void {
   for (const reference of source.referencedFiles) {
     check({ specifier: reference.fileName, position: reference.pos, kind: "path" });
   }
@@ -132,8 +144,8 @@ function visitSpecifiers(source: ts.SourceFile, check: (reference: Reference) =>
     check({ specifier: reference.fileName, position: reference.pos, kind: "module" });
   }
 
-  function visit(node: ts.Node): void {
-    const literal = moduleSpecifier(node);
+  function visit(node: TypeScript.Node): void {
+    const literal = moduleSpecifier(ts, node);
     if (literal && ts.isStringLiteralLike(literal)) {
       check({ specifier: literal.text, position: literal.getStart(source), kind: "module" });
     }
@@ -142,7 +154,10 @@ function visitSpecifiers(source: ts.SourceFile, check: (reference: Reference) =>
   visit(source);
 }
 
-function moduleSpecifier(node: ts.Node): ts.Node | undefined {
+function moduleSpecifier(
+  ts: typeof TypeScript,
+  node: TypeScript.Node,
+): TypeScript.Node | undefined {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
     return node.moduleSpecifier;
   }
