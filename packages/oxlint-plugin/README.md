@@ -179,6 +179,34 @@ the forms it skips. Enable it on controllers:
 },
 ```
 
+### Zod imports in shipped code
+
+The shared config runs `require-zod-import-in-contracts` on `*.contract.ts`. To check routers and
+other shipped files too, add this override after the shared overrides. Adjust the file globs to
+match your source tree and omit `adapterFiles` unless a file must use both engines.
+
+```ts
+{
+  files: ["**/src/**/*.ts", "**/src/**/*.tsx"],
+  rules: {
+    "@clipboard-health/require-zod-import-in-contracts": [
+      "error",
+      { scope: "source", adapterFiles: ["src/zodAdapter.ts"] },
+    ],
+  },
+},
+```
+
+Use named imports such as `import { z } from "zod/v4"`. Default and namespace imports can pull
+every locale into the bundle. Keep runtime imports from `zod` or `zod/v3` separate from `zod/v4`.
+Type-only imports may cross engines. The adapter exception only allows mixing engines and matches
+exact paths relative to the lint working directory, with forward slashes.
+
+In source scope, only contracts and routers need a Zod reference. An oRPC router that only
+composes schemas can use `import type { z as _z } from "zod/v4"` to avoid TS2742.
+See the [rule documentation](../eslint-plugin/src/lib/rules/require-zod-import-in-contracts/README.md)
+for router paths and examples.
+
 ## Suppression policy
 
 `suppression-policy` checks every `eslint-disable*`, `oxlint-disable*`, `@ts-ignore`, and
