@@ -5,6 +5,7 @@ describe("oxlint plugin", () => {
     expect(Object.keys(rules)).toStrictEqual([
       "enforce-contract-in-controllers",
       "enforce-ts-rest-in-controllers",
+      "enforce-zod-imports",
       "no-ambiguous-positional-parameters",
       "no-empty-boolean-call",
       "no-cross-contract-imports",

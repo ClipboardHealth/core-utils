@@ -1,5 +1,7 @@
 # require-zod-import-in-contracts
 
+> **Deprecated.** A check of emitted declarations in CI will replace this rule ([ATD-682](https://linear.app/clipboardhealth/issue/ATD-682)).
+
 ESLint rule that requires every `*.contract.ts` file to reference `"zod"` in its own module scope — either via an `import` (named, default, namespace, or side-effect) or via a re-export (`export { z } from "zod"`, `export * from "zod"`).
 
 ## Motivation

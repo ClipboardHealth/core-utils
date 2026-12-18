@@ -2,6 +2,7 @@ import type { Rule } from "@oxlint/plugins";
 
 import enforceContractInControllers from "./lib/rules/enforce-contract-in-controllers";
 import enforceTsRestInControllers from "./lib/rules/enforce-ts-rest-in-controllers";
+import enforceZodImports from "./lib/rules/enforce-zod-imports";
 import noCrossContractImports from "./lib/rules/no-cross-contract-imports";
 import noTestsInContractPackages from "./lib/rules/no-tests-in-contract-packages";
 import requireContractFixtureConstruction from "./lib/rules/require-contract-fixture-construction";
@@ -13,6 +14,7 @@ import requireZodImportInContracts from "./lib/rules/require-zod-import-in-contr
 export const rules = {
   "enforce-contract-in-controllers": enforceContractInControllers,
   "enforce-ts-rest-in-controllers": enforceTsRestInControllers,
+  "enforce-zod-imports": enforceZodImports,
   "no-cross-contract-imports": noCrossContractImports,
   "no-tests-in-contract-packages": noTestsInContractPackages,
   "require-contract-fixture-construction": requireContractFixtureConstruction,

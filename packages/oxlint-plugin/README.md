@@ -12,6 +12,7 @@ ESLint.
 - `enforce-contract-in-controllers`
 - `enforce-ts-rest-in-controllers`: deprecated alias of `enforce-contract-in-controllers`, removed
   in the next major version
+- [`enforce-zod-imports`](#zod-imports-in-shipped-code)
 - `no-ambiguous-positional-parameters`
 - `no-empty-boolean-call`
 - `no-cross-contract-imports`
@@ -26,7 +27,8 @@ ESLint.
 - `require-http-module-factory`
 - `require-run-validators-with-upsert`
 - `require-to-declared-error`
-- `require-zod-import-in-contracts`
+- `require-zod-import-in-contracts` is deprecated. A declaration check in CI will replace it
+  ([ATD-682](https://linear.app/clipboardhealth/issue/ATD-682)).
 - `suppression-policy`
 
 ## Configuration
@@ -178,6 +180,45 @@ the forms it skips. Enable it on controllers:
   rules: { "@clipboard-health/require-to-declared-error": "error" },
 },
 ```
+
+### Zod imports in shipped code
+
+`enforce-zod-imports` is opt-in for both Oxlint and ESLint. Enable it on the files you ship.
+It checks static imports and re-exports in any file you select. It never requires a Zod reference.
+Add these entries to `overrides` in order, adjusting the test patterns to match your project.
+
+```ts
+{
+  files: ["**/src/**/*.ts", "**/src/**/*.tsx"],
+  rules: {
+    "@clipboard-health/enforce-zod-imports": [
+      "error",
+      { adapterFiles: ["src/zodAdapter.ts"] },
+    ],
+  },
+},
+{
+  files: ["**/*.test.*", "**/*.spec.*", "**/__tests__/**"],
+  rules: { "@clipboard-health/enforce-zod-imports": "off" },
+},
+```
+
+- Use named bindings such as `import { z } from "zod/v4"`. A single default import in the
+  worker app bundled all 40 locales and added **31 KiB gzip** compared with named imports.
+  The rule also rejects namespace imports, aliases of the default export and side-effect-only
+  imports from `zod/v4`.
+- Keep runtime values from `zod` or `zod/v3` separate from `zod/v4`, `zod/v4/core`,
+  `zod/v4/mini` and its alias `zod/v4-mini`. During the migration, the root `zod` entry point
+  counts as v3. A v4 object containing a v3 field can type-check and then crash when it parses
+  input.
+- Omit `adapterFiles` unless a module must handle both engines. Each entry is an exact path
+  relative to the lint working directory, with forward slashes. Adapters still need named v4
+  bindings. Type-only imports and re-exports can cross engines in any file.
+
+If declaration emit fails with TS2742 on a router or procedure, first give the exported value
+an explicit type annotation, as backend-main does with `BackendMainContract`. If that is
+impractical, add `import type { z as _z } from "zod/v4"` in the file that exports the value.
+A side-effect import does not give TypeScript the binding it needs.
 
 ## Suppression policy
 

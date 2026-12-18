@@ -8,6 +8,7 @@ const configPath = path.join(fixtureRoot, "oxlint.config.json");
 const oxlintBin = path.join(workspaceRoot, "node_modules/oxlint/bin/oxlint");
 const expectedCodes = [
   "clipboard(enforce-contract-in-controllers)",
+  "clipboard(enforce-zod-imports)",
   "clipboard(no-cross-contract-imports)",
   "clipboard(no-raw-color)",
   "clipboard(no-raw-typography)",
