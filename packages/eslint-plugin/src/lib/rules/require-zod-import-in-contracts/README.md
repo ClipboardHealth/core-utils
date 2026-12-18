@@ -1,13 +1,14 @@
 # require-zod-import-in-contracts
 
-Require a Zod reference in contracts and routers so TypeScript can emit portable declarations.
-Oxlint and ESLint share this rule.
+> **Deprecated.** A check of emitted declarations in CI will replace this rule ([ATD-682](https://linear.app/clipboardhealth/issue/ATD-682)).
+
+ESLint rule that requires every `*.contract.ts` file to reference `"zod"` in its own module scope — either via an `import` (named, default, namespace, or side-effect) or via a re-export (`export { z } from "zod"`, `export * from "zod"`).
 
 ## Motivation
 
 This rule prevents a silent type-safety regression caused by a TypeScript declaration-emit pitfall.
 
-### The v3 declaration bug
+### The bug
 
 When TypeScript emits a `.d.ts` for a contract file, it has to write the inferred type of every exported value into the declaration. For a contract like `initContract().router({ list: { responses: { 200: someZodSchema } } })`, that inferred type embeds the underlying zod types (`ZodObject<...>`, `ZodString`, etc.) — even when `z` is never referenced in the source file directly.
 
@@ -22,44 +23,9 @@ This regression is silent — `tsc` does not error, downstream consumers don't g
 
 ## Rule Details
 
-The rule recognizes top-level imports and re-exports from `zod`, `zod/v3` and `zod/v4`.
-A file may use values from one engine. During the migration, both `zod` and `zod/v3` select v3.
-Type-only declarations and individual `type` specifiers can reference either engine. The check
-covers static declarations, including re-exports.
+The rule fires on any `*.contract.ts` file whose module body contains no `import` or re-export with a source value of `"zod"`. It does not require `z` to be _used_ at source level — only that the `"zod"` specifier appears somewhere in the file's top-level imports or re-exports.
 
-### Zod v4
-
-Use named imports. Default and namespace imports can bundle every locale. A side-effect import
-alone gives the declaration emitter no binding to reference and can leave TS2742 unresolved.
-
-```typescript
-// A schema module
-import { z } from "zod/v4";
-
-export const id = z.string();
-```
-
-```typescript
-// src/contract/index.ts
-import { oc } from "@orpc/contract";
-import type { z as _z } from "zod/v4";
-
-import { accounts } from "./accounts";
-
-export const contract = oc.router({ accounts });
-```
-
-The type-only binding lets TypeScript name the inferred types without adding a runtime import
-or exporting Zod from the contract. These imports each fail the rule:
-
-```typescript
-import z from "zod/v4";
-import * as schemas from "zod/v4";
-import { default as validator } from "zod/v4";
-import "zod/v4";
-```
-
-### Zod v3 examples
+### Examples
 
 #### ❌ Incorrect
 
@@ -126,7 +92,7 @@ export const myContract = initContract().router({
 });
 ```
 
-For v3, the side-effect `import "zod"` form introduces no local binding, so neither `noUnusedLocals` (TypeScript compiler) nor `@typescript-eslint/no-unused-vars` (ESLint) flags it. It also doesn't expand the package's public export surface. **Prefer this form when zod isn't referenced at source level.**
+The side-effect `import "zod"` form introduces no local binding, so neither `noUnusedLocals` (TypeScript compiler) nor `@typescript-eslint/no-unused-vars` (ESLint) flags it. It also doesn't expand the package's public export surface. **Prefer this form when zod isn't referenced at source level.**
 
 #### ✅ Also correct (re-export form)
 
@@ -155,21 +121,7 @@ A bare `import { z } from "zod"` with `z` unused at source level fails the build
 
 ## Configuration
 
-The default scope (`"contracts"`) requires a reference in every matched file. The shared configs
-select `*.contract.ts`. To include routers and apply the import restrictions across shipped code,
-add the [source override](../../../../../oxlint-plugin/README.md#zod-imports-in-shipped-code)
-after the shared overrides.
-
-With `scope: "source"`, the rule checks imports in all matched files. It requires a reference in:
-
-- `*.contract.ts` files
-- oRPC modules under `src/contract/**/*.ts`, including `index.ts` barrels
-- `*.router.ts` files and modules calling `.router()` under `packages/contract-*/src/`, including
-  ts-rest routers in `src/lib/contracts/contract.ts` and feature-level `index.ts` files
-
-Use `adapterFiles: ["src/zodAdapter.ts"]` for files that must import values from both engines.
-Each path is relative to the lint working directory and uses forward slashes. Entries match
-exact files. Listed adapters still need named v4 imports.
+This rule is automatically applied to all `*.contract.ts` files when using `@clipboard-health/eslint-config`.
 
 ## When to Disable
 

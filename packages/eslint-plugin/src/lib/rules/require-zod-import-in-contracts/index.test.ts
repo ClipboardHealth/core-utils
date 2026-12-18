@@ -15,14 +15,6 @@ const ruleTester = new TSESLint.RuleTester({
 
 ruleTester.run("require-zod-import-in-contracts", rule as never, {
   valid: [
-    { code: 'import { z } from "zod/v4";' },
-    { code: 'import type { z as _z } from "zod/v4";' },
-    { code: 'import { type ZodType } from "zod/v3"; import { z } from "zod/v4";' },
-    {
-      filename: "src/bridge.ts",
-      options: [{ scope: "source", adapterFiles: ["src/bridge.ts"] }],
-      code: 'import legacy from "zod"; import { z } from "zod/v4";',
-    },
     {
       name: "named zod import used at source level",
       code: `
@@ -79,24 +71,6 @@ ruleTester.run("require-zod-import-in-contracts", rule as never, {
     },
   ],
   invalid: [
-    {
-      filename: "packages/contract-example/src/contract/index.ts",
-      options: [{ scope: "source" }],
-      code: "export const routes = oc.router({});",
-      errors: [{ messageId: "missingZodReference" }],
-    },
-    {
-      code: 'import z from "zod/v4";',
-      errors: [{ messageId: "requireNamedZodV4" }],
-    },
-    {
-      code: 'import * as z from "zod/v4";',
-      errors: [{ messageId: "requireNamedZodV4" }],
-    },
-    {
-      code: 'import { z } from "zod/v4"; import z3 from "zod/v3";',
-      errors: [{ messageId: "mixedZodVersions" }],
-    },
     {
       name: "no zod reference — composes schemas from sibling files only (the shiftV3 case)",
       code: `

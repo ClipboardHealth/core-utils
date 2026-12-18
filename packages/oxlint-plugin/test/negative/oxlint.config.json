@@ -12,6 +12,10 @@
       "rules": { "clipboard/enforce-contract-in-controllers": "error" }
     },
     {
+      "files": ["contract-package/default-zod-import.ts"],
+      "rules": { "clipboard/enforce-zod-imports": "error" }
+    },
+    {
       "files": ["contract-package/cross-import.ts"],
       "rules": { "clipboard/no-cross-contract-imports": "error" }
     },
