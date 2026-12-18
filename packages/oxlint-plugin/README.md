@@ -232,3 +232,60 @@ as `max-lines` and `complexity`. See
 `cbh-check-suppressions` and `cbh-lint-ceilings` are deprecated aliases for `cb-check-suppressions`
 and `cb-lint-ceilings`. They print a deprecation notice to stderr and then behave identically. Move
 to the `cb-*` names; the aliases will be removed in a future major version.
+
+## `verify-package-declarations`
+
+In ACT-4870, the compiler emitted types such as `import("node_modules/zod/index.cjs").ZodObject`.
+Consumers could lose type safety because that path depended on the publisher's install layout.
+A source import can change what the compiler emits. This check verifies the declarations that
+consumers actually install.
+
+Install `@clipboard-health/oxlint-plugin` and `typescript` (5.9 or 6.x) as workspace
+**dev dependencies**. Only the verifier needs the TypeScript peer. In CI, build first, then
+check each publishable contract, flag and message package from the repository root. For example:
+
+```sh
+set -e
+npx nx run-many -t build
+npx --no-install verify-package-declarations packages/contract-example
+npx --no-install verify-package-declarations packages/flag-example
+npx --no-install verify-package-declarations packages/message-example
+```
+
+Pass the directory containing the publishable `package.json`. The verifier runs `npm pack` with
+lifecycle scripts disabled, respecting `files` and ignore rules. It scans every packed `.d.ts`,
+`.d.cts` and `.d.mts`, including internal files referenced from conditional and wildcard
+`exports`. If a lifecycle script changes the package, check the final tarball directly.
+
+```sh
+npx --no-install verify-package-declarations ./example-1.0.0.tgz --json
+```
+
+The command exits 1 if there are no declarations or if it finds any of the following in imports,
+re-exports, `import()` types, `require` references or triple-slash directives.
+
+- Filesystem leaks including absolute paths, backslashes, `node_modules`, `.pnpm` or protocols.
+- Relative imports or reference paths that escape the package or fail to resolve in the archive.
+- Bare imports absent from both `dependencies` and `peerDependencies`. Repeat `--allow` for
+  exact exceptions such as `--allow node` for a consumer-provided `/// <reference types="node" />`.
+- Zod imports outside `zod`, `zod/v3`, `zod/v4`, `zod/v4/core`, `zod/v4/mini`, `zod/mini` and
+  `zod/locales`. Exceptions cannot bypass path or Zod restrictions.
+
+A clean scan exits 0. Invalid arguments or unreadable input exit 2. The JSON report matches
+the programmatic API. Each finding includes the file, one-based line, specifier and reason.
+
+```ts
+import { verifyPackageDeclarations } from "@clipboard-health/oxlint-plugin";
+
+const report = await verifyPackageDeclarations({
+  packagePath: "packages/contract-example",
+  allowedSpecifiers: ["node"],
+});
+if (!report.passed) {
+  throw new Error(JSON.stringify(report));
+}
+```
+
+Keep `require-zod-import-in-contracts` until CI checks every publishable package. Once all
+consumers have adopted the check, retire the source rule. A build failure such as TS2742
+still needs a portable type annotation on the exported router or procedure.

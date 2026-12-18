@@ -46,3 +46,9 @@ export {
   createLintCeilingOverrides,
 } from "./lib/internal/lintCeilings/ceilingOverrides";
 export type { LintCeilings } from "./lib/internal/lintCeilings/ceilingsFile";
+export {
+  type DeclarationFinding,
+  type DeclarationReport,
+  type VerifyPackageDeclarationsOptions,
+  verifyPackageDeclarations,
+} from "./lib/verifyPackageDeclarations";
