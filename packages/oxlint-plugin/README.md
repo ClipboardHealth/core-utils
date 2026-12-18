@@ -242,7 +242,8 @@ consumers actually install.
 
 Install `@clipboard-health/oxlint-plugin` and `typescript` (5.9 or 6.x) as workspace
 **dev dependencies**. Only the verifier needs the TypeScript peer. In CI, build first, then
-check each publishable contract, flag and message package from the repository root. For example:
+check each publishable contract, flag and message package from the repository root. Replace
+the example paths below with your workspace paths.
 
 ```sh
 set -e
@@ -254,8 +255,10 @@ npx --no-install verify-package-declarations packages/message-example
 
 Pass the directory containing the publishable `package.json`. The verifier runs `npm pack` with
 lifecycle scripts disabled, respecting `files` and ignore rules. It scans every packed `.d.ts`,
-`.d.cts` and `.d.mts`, including internal files referenced from conditional and wildcard
-`exports`. If a lifecycle script changes the package, check the final tarball directly.
+`.d.cts` and `.d.mts`, including internal files behind conditional and wildcard
+`exports`. The packlist defines the scan even when a file has no public export. The verifier
+does not validate the export map itself. If a lifecycle script changes the package, check the
+final tarball directly.
 
 ```sh
 npx --no-install verify-package-declarations ./example-1.0.0.tgz --json
@@ -269,7 +272,7 @@ re-exports, `import()` types, `require` references or triple-slash directives.
 - Bare imports absent from both `dependencies` and `peerDependencies`. Repeat `--allow` for
   exact exceptions such as `--allow node` for a consumer-provided `/// <reference types="node" />`.
 - Zod imports outside `zod`, `zod/v3`, `zod/v4`, `zod/v4/core`, `zod/v4/mini`, `zod/mini` and
-  `zod/locales`. Exceptions cannot bypass path or Zod restrictions.
+  `zod/locales`. Exceptions cannot bypass path, protocol (including `node:`) or Zod restrictions.
 
 A clean scan exits 0. Invalid arguments or unreadable input exit 2. The JSON report matches
 the programmatic API. Each finding includes the file, one-based line, specifier and reason.
@@ -286,6 +289,6 @@ if (!report.passed) {
 }
 ```
 
-Keep `require-zod-import-in-contracts` until CI checks every publishable package. Once all
-consumers have adopted the check, retire the source rule. A build failure such as TS2742
-still needs a portable type annotation on the exported router or procedure.
+Retire `require-zod-import-in-contracts` in a repository once this check runs in CI for its
+contract, flag and message packages. A build failure such as TS2742 still needs a portable
+type annotation on the exported router or procedure.

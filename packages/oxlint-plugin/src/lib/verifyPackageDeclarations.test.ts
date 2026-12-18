@@ -52,6 +52,9 @@ describe("verifyPackageDeclarations", () => {
   }
 
   it("checks the same CJS, ESM and wildcard declarations in a directory and its npm tarball", async () => {
+    for (const file of ["index.mjs", "index.cjs", "types.js", "other.cjs"]) {
+      writeFileSync(path.join(directory, "dist", file), "");
+    }
     writeDeclaration("index.d.mts", 'export * from "./types.js";');
     writeDeclaration("index.d.cts", 'import other = require("./other.cjs");');
     writeDeclaration("other.d.cts", 'export * from "@example/core/nested";');
