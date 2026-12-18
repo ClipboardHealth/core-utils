@@ -235,10 +235,9 @@ to the `cb-*` names; the aliases will be removed in a future major version.
 
 ## `verify-package-declarations`
 
-In ACT-4870, the compiler emitted types such as `import("node_modules/zod/index.cjs").ZodObject`.
-Consumers could lose type safety because that path depended on the publisher's install layout.
-A source import can change what the compiler emits. This check verifies the declarations that
-consumers actually install.
+An emitted type such as `import("node_modules/zod/index.cjs").ZodObject` depends on the
+publisher's install layout and can cost consumers type safety. The verifier checks the
+declarations consumers actually install.
 
 Install `@clipboard-health/oxlint-plugin` as a workspace **dev dependency**. Only the
 verifier loads the TypeScript compiler API. It tries `@typescript/typescript6` first, then
@@ -246,6 +245,9 @@ verifier loads the TypeScript compiler API. It tries `@typescript/typescript6` f
 
 - With TypeScript 7, keep your current compiler and run `npm install -D @typescript/typescript6`
   in the workspace root. TypeScript 7 alone lacks the compiler API the verifier uses.
+  Check `npx --no-install tsc --version` after a clean install. npm can link `tsc` to the
+  transitive TypeScript 6 compiler. If that happens, use `node node_modules/typescript/bin/tsc`
+  from the workspace root for builds that require TypeScript 7.
 - With TypeScript 5.9 or 6.x, no extra install is needed. This includes a `typescript` alias
   such as `npm:@typescript/typescript6@6.0.2`.
 

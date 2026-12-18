@@ -80,7 +80,7 @@ describe("verifyPackageDeclarations", () => {
     expect(JSON.parse(result.stdout)).toEqual(report);
   });
 
-  it("reports the historical ACT-4870 import type with a package-relative location", async () => {
+  it("reports a node_modules path in an import type with a package-relative location", async () => {
     writeDeclaration(
       "index.d.ts",
       'export declare const route: {\n  body: import("node_modules/zod/index.cjs").ZodObject<{}>;\n};',
