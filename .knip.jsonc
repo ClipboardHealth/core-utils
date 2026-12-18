@@ -68,6 +68,7 @@
         "src/bin/deprecatedCheckSuppressions.ts",
         "src/bin/deprecatedLintCeilings.ts",
         "src/bin/lintCeilings.ts",
+        "src/bin/verifyPackageDeclarations.ts",
         "src/index.ts",
       ],
       "ignore": ["test/negative/**/*.ts"],

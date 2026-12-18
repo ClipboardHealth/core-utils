@@ -17,7 +17,8 @@
     "cb-check-suppressions": "./src/bin/checkSuppressions.js",
     "cb-lint-ceilings": "./src/bin/lintCeilings.js",
     "cbh-check-suppressions": "./src/bin/deprecatedCheckSuppressions.js",
-    "cbh-lint-ceilings": "./src/bin/deprecatedLintCeilings.js"
+    "cbh-lint-ceilings": "./src/bin/deprecatedLintCeilings.js",
+    "verify-package-declarations": "./src/bin/verifyPackageDeclarations.js"
   },
   "type": "commonjs",
   "main": "./src/index.js",
@@ -27,9 +28,23 @@
   },
   "dependencies": {
     "@oxlint/plugins": "1.97.0",
+    "tar": "8.1.7",
     "tslib": "2.8.1"
   },
   "devDependencies": {
+    "@typescript/typescript6": "6.0.2",
     "oxlint": "1.97.0"
+  },
+  "peerDependencies": {
+    "@typescript/typescript6": "^6.0.2",
+    "typescript": ">=5.9.0"
+  },
+  "peerDependenciesMeta": {
+    "@typescript/typescript6": {
+      "optional": true
+    },
+    "typescript": {
+      "optional": true
+    }
   }
 }

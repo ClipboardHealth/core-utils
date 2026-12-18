@@ -273,3 +273,73 @@ as `max-lines` and `complexity`. See
 `cbh-check-suppressions` and `cbh-lint-ceilings` are deprecated aliases for `cb-check-suppressions`
 and `cb-lint-ceilings`. They print a deprecation notice to stderr and then behave identically. Move
 to the `cb-*` names; the aliases will be removed in a future major version.
+
+## `verify-package-declarations`
+
+An emitted type such as `import("node_modules/zod/index.cjs").ZodObject` depends on the
+publisher's install layout and can cost consumers type safety. The verifier checks the
+declarations consumers actually install.
+
+Install `@clipboard-health/oxlint-plugin` as a workspace **dev dependency**. Only the
+verifier loads the TypeScript compiler API. It tries `@typescript/typescript6` first, then
+`typescript` if it provides the API.
+
+- With TypeScript 7, keep your current compiler and run `npm install -D @typescript/typescript6`
+  in the workspace root. TypeScript 7 alone lacks the compiler API the verifier uses.
+  Check `npx --no-install tsc --version` after a clean install. npm can link `tsc` to the
+  transitive TypeScript 6 compiler. If that happens, use `node node_modules/typescript/bin/tsc`
+  from the workspace root for builds that require TypeScript 7.
+- With TypeScript 5.9 or 6.x, no extra install is needed. This includes a `typescript` alias
+  such as `npm:@typescript/typescript6@6.0.2`.
+
+In CI, build first, then check each publishable contract, flag and message package from the
+repository root. Replace the example paths below with your workspace paths.
+
+```sh
+set -e
+npx nx run-many -t build
+npx --no-install verify-package-declarations packages/contract-example
+npx --no-install verify-package-declarations packages/flag-example
+npx --no-install verify-package-declarations packages/message-example
+```
+
+Pass the directory containing the publishable `package.json`. The verifier runs `npm pack` with
+lifecycle scripts disabled, respecting `files` and ignore rules. It scans every packed `.d.ts`,
+`.d.cts` and `.d.mts`, including internal files behind conditional and wildcard
+`exports`. The packlist defines the scan even when a file has no public export. The verifier
+does not validate the export map itself. If a lifecycle script changes the package, check the
+final tarball directly.
+
+```sh
+npx --no-install verify-package-declarations ./example-1.0.0.tgz --json
+```
+
+The command exits 1 if there are no declarations or if it finds any of the following in imports,
+re-exports, `import()` types, `require` references or triple-slash directives.
+
+- Filesystem leaks including absolute paths, backslashes, `node_modules`, `.pnpm` or protocols.
+- Relative imports or reference paths that escape the package or fail to resolve in the archive.
+- Bare imports absent from both `dependencies` and `peerDependencies`. Repeat `--allow` for
+  exact exceptions such as `--allow node` for a consumer-provided `/// <reference types="node" />`.
+- Zod imports outside `zod`, `zod/v3`, `zod/v4`, `zod/v4/core`, `zod/v4/mini`, `zod/mini` and
+  `zod/locales`. Exceptions cannot bypass path, protocol (including `node:`) or Zod restrictions.
+
+A clean scan exits 0. Invalid arguments, unreadable input or a missing compiler API exit 2.
+The JSON report matches the programmatic API. Each finding includes the file, one-based
+line, specifier and reason.
+
+```ts
+import { verifyPackageDeclarations } from "@clipboard-health/oxlint-plugin";
+
+const report = await verifyPackageDeclarations({
+  packagePath: "packages/contract-example",
+  allowedSpecifiers: ["node"],
+});
+if (!report.passed) {
+  throw new Error(JSON.stringify(report));
+}
+```
+
+Retire `require-zod-import-in-contracts` in a repository once this check runs in CI for its
+contract, flag and message packages. A build failure such as TS2742 still needs a portable
+type annotation on the exported router or procedure.
