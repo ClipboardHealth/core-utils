@@ -8,6 +8,7 @@ const ENGINES = new Map([
   ["zod/v4", "v4"],
   ["zod/v4/core", "v4"],
   ["zod/v4/mini", "v4"],
+  ["zod/v4-mini", "v4"],
 ]);
 
 type ZodDeclaration =
@@ -77,7 +78,7 @@ const rule = defineRule({
     ],
     messages: {
       requireNamedZodV4:
-        'Use named bindings such as `import { z } from "zod/v4"`. Default and namespace imports can pull every locale into the bundle.',
+        'Use a named binding such as `import { z } from "zod/v4"` or remove the import if no binding is needed.',
       mixedZodVersions:
         "Use values from only one Zod engine per file. Import types with `import type` or list the adapter in adapterFiles.",
     },

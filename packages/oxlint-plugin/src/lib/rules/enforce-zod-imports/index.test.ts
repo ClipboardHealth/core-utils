@@ -26,6 +26,7 @@ ruleTester.run("enforce-zod-imports", rule, {
     { code: 'export { z } from "zod/v4";' },
     { code: 'export * from "zod/v4";' },
     { code: 'import type { z as _z } from "zod/v4";' },
+    { code: 'import { z } from "zod/v4"; import * as mini from "zod/v4-mini";' },
     { code: 'import type * as types from "zod/v4"; import z from "zod";' },
     { code: 'import type Zod from "zod/v4"; import z from "zod/v3";' },
     { code: 'import { type ZodType } from "zod/v3"; import { z } from "zod/v4";' },
@@ -72,6 +73,7 @@ ruleTester.run("enforce-zod-imports", rule, {
     })),
     ...[
       mixed,
+      'import { z } from "zod"; import * as mini from "zod/v4-mini";',
       'import { z } from "zod"; import { $ZodError } from "zod/v4/core";',
       'import * as mini from "zod/v4/mini"; import { z } from "zod/v3";',
       'import { z } from "zod/v4"; import legacy from "zod";',
