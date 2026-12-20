@@ -280,7 +280,7 @@ describe(ServiceError, () => {
     expect(actual.status).toBe(422);
   });
 
-  it("creates error with default message when issues array is empty", () => {
+  it("uses the default message and internal status when issues are empty", () => {
     const input = {
       issues: [],
     };
@@ -288,6 +288,7 @@ describe(ServiceError, () => {
     const actual = new ServiceError(input);
 
     expect(actual.message).toBe("[unknown]");
+    expect(actual.status).toBe(500);
     expect(actual.issues).toHaveLength(0);
   });
 

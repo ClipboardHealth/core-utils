@@ -239,7 +239,10 @@ export class ServiceError extends Error {
     this.issues = deepFreeze(issues);
     this.name = "ServiceError";
     this.source = source ?? "pointer";
-    this.status = Math.max(...issues.map((issue) => getStatusFromIssue(issue))) as Status;
+    this.status =
+      issues.length === 0
+        ? ERROR_METADATA.internal.status
+        : (Math.max(...issues.map(getStatusFromIssue)) as Status);
 
     /**
      * Maintain proper prototype chain in transpiled code
