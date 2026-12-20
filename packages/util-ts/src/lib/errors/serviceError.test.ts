@@ -1,10 +1,28 @@
 import { ok } from "node:assert/strict";
 
-import { ZodError } from "zod";
+import { ZodError } from "zod/v3";
 
-import { ERROR_CODES, ServiceError, type ServiceErrorParams } from "./serviceError";
+import { ERROR_CODES, fromZodIssue, ServiceError, type ServiceErrorParams } from "./serviceError";
 
 class TestServiceError extends ServiceError {}
+
+describe(fromZodIssue, () => {
+  it("accepts inline v3 issues with code-specific fields", () => {
+    const issue = fromZodIssue({
+      code: "invalid_type",
+      expected: "string",
+      received: "number",
+      path: ["items", 0],
+      message: "Expected a string",
+    });
+
+    expect(issue).toStrictEqual({
+      code: ERROR_CODES.badRequest,
+      path: ["items", 0],
+      message: "Expected a string",
+    });
+  });
+});
 
 describe(ServiceError, () => {
   describe("fromZodLike", () => {

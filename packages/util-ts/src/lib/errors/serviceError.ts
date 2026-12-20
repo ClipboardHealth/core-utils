@@ -1,6 +1,5 @@
-import type { ZodError, ZodIssue } from "zod";
-
 import { deepFreeze } from "../deepFreeze";
+import type { ZodErrorLike, ZodIssueLike } from "./isZodErrorLike";
 import { toError } from "./toError";
 
 /**
@@ -136,7 +135,10 @@ export class ServiceError extends Error {
    * @param error - A ZodError
    * @returns The converted `ServiceError`
    */
-  public static fromZodError(error: ZodError, options?: { source?: ErrorSource }): ServiceError {
+  public static fromZodError(
+    error: ZodErrorLike,
+    options?: { source?: ErrorSource },
+  ): ServiceError {
     return new ServiceError({
       cause: error,
       issues: error.issues.map(fromZodIssue),
@@ -276,11 +278,11 @@ export class ServiceError extends Error {
   }
 }
 
-export function fromZodIssue(issue: ZodIssue): ServiceIssue {
+export function fromZodIssue<T extends ZodIssueLike>(issue: T): ServiceIssue {
   return {
     code: ERROR_CODES.badRequest,
     message: issue.message,
-    path: issue.path,
+    path: issue.path.map((segment) => (typeof segment === "number" ? segment : String(segment))),
   };
 }
 
