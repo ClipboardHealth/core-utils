@@ -2,7 +2,7 @@
 import { strictEqual } from "node:assert/strict";
 
 import { expectToBeDefined, expectToBeSafeParseError } from "@clipboard-health/testing-core";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const schema = z.object({ name: z.string() });
 
