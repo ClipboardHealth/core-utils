@@ -24,6 +24,7 @@
       "@clipboard-health/execution-context": ["./packages/execution-context/src/index.ts"],
       "@clipboard-health/json-api": ["./packages/json-api/src/index.ts"],
       "@clipboard-health/json-api-nestjs": ["./packages/json-api-nestjs/src/index.ts"],
+      "@clipboard-health/json-api-nestjs/v4": ["./packages/json-api-nestjs/src/v4/index.ts"],
       "@clipboard-health/mongo-jobs": ["./packages/mongo-jobs/src/index.ts"],
       "@clipboard-health/notifications": ["./packages/notifications/src/index.ts"],
       "@clipboard-health/nx-plugin": ["./packages/nx-plugin/src/index.ts"],

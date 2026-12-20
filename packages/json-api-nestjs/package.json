@@ -19,9 +19,25 @@
     "directory": "packages/json-api-nestjs"
   },
   "type": "commonjs",
+  "sideEffects": false,
   "main": "./src/index.js",
   "typings": "./src/index.d.ts",
   "publishConfig": {
+    "exports": {
+      "./package.json": "./package.json",
+      ".": {
+        "types": "./src/index.d.ts",
+        "import": "./esm/src/index.js",
+        "require": "./src/index.js",
+        "default": "./src/index.js"
+      },
+      "./v4": {
+        "types": "./src/v4/index.d.ts",
+        "import": "./esm/src/v4/index.js",
+        "require": "./src/v4/index.js",
+        "default": "./src/v4/index.js"
+      }
+    },
     "access": "public"
   },
   "dependencies": {
@@ -39,6 +55,6 @@
   },
   "peerDependencies": {
     "type-fest": "^4 || ^5.0.0",
-    "zod": "^3"
+    "zod": "^3.25.76"
   }
 }

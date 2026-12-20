@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.lib.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "module": "ESNext",
+    "outDir": "../../dist/packages/json-api-nestjs/esm",
+    "paths": {
+      "@clipboard-health/contract-core": ["../../dist/packages/contract-core/src/index.d.ts"],
+      "@clipboard-health/contract-core/v4": ["../../dist/packages/contract-core/src/v4/index.d.ts"]
+    },
+    "tsBuildInfoFile": "../../.nx/tsbuildinfo/packages/json-api-nestjs/tsconfig.lib.esm.tsbuildinfo"
+  },
+  "references": []
+}

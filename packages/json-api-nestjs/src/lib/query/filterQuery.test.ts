@@ -3,7 +3,7 @@ import {
   expectToBeSafeParseError,
   expectToBeSafeParseSuccess,
 } from "@clipboard-health/testing-core";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import { filterQuery } from "./filterQuery";
 

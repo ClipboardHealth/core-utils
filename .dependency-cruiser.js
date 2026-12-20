@@ -6,6 +6,7 @@ const TYPE_ONLY_ORPHAN_MODULES = [
   String.raw`^packages/embedex/src/lib/internal/types\.ts$`,
   String.raw`^packages/embedex/src/lib/types\.ts$`,
   String.raw`^packages/execution-context/src/types/types\.ts$`,
+  String.raw`^packages/json-api-nestjs/src/lib/internal/queryTypes\.ts$`,
   String.raw`^packages/json-api-nestjs/src/lib/types\.ts$`,
   String.raw`^packages/json-api/src/lib/types\.ts$`,
   String.raw`^packages/mongo-jobs/src/lib/handler\.ts$`,
@@ -62,8 +63,9 @@ module.exports = {
         pathNot: [
           // Allow imports within the same package
           "^packages/$1/",
-          // Allow imports to a package's public API (index.ts)
+          // Allow package roots and published subpaths.
           String.raw`^packages/[^/]+/src/index\.ts$`,
+          String.raw`^packages/(contract-core|json-api-nestjs)/src/v4/index\.ts$`,
         ],
       },
     },
