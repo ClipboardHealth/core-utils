@@ -4,6 +4,7 @@ import { z as mini } from "zod/v4-mini";
 
 import {
   customError as rootCustomError,
+  dateTimeSchema as rootDateTimeSchema,
   getCustomErrorResponse as readRootResponse,
 } from "../index";
 import {
@@ -83,6 +84,17 @@ describe("wire formats", () => {
     for (const input of ["2026-12-10", "2026-12-10T10:00:00", 0, new Date("invalid")]) {
       expect(schema.safeParse(input).success).toBe(false);
     }
+  });
+
+  it.each([
+    "2026-12-10T11:00:00+0100",
+    "2026-12-10T11:00:00+01:00",
+    "2026-12-10T06:30:00-0330",
+    "2026-12-10T06:30:00-03:30",
+  ])("accepts the same UTC offset as the root for %s", (input) => {
+    const expected = new Date("2026-12-10T10:00:00Z");
+    expect(rootDateTimeSchema().parse(input)).toStrictEqual(expected);
+    expect(dateTimeSchema().parse(input)).toStrictEqual(expected);
   });
 
   it("transforms each item exactly once for both query strings and arrays", () => {
