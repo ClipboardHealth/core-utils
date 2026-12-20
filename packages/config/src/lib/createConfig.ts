@@ -122,7 +122,14 @@ dotenv.config();
 export function createConfig<
   const SchemaT extends Record<string, unknown>,
   const EnvironmentT extends readonly string[],
->(params: Readonly<ConfigParams<ConfigSchema<SchemaT>, EnvironmentT>>): Readonly<SchemaT> {
+>(params: Readonly<ConfigParams<SchemaT, EnvironmentT>>): Readonly<SchemaT>;
+export function createConfig<
+  const SchemaT extends Record<string, unknown>,
+  const EnvironmentT extends readonly string[],
+>(params: Readonly<ConfigParams<ConfigSchema<SchemaT>, EnvironmentT>>): Readonly<SchemaT>;
+export function createConfig(
+  params: Readonly<ConfigParams<Record<string, unknown>, readonly string[]>>,
+): Readonly<Record<string, unknown>> {
   const { config, environment, schema } = params;
   const { current } = environment;
 

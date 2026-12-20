@@ -14,6 +14,7 @@ const engines = [
     name: "v3",
     schema: v3.object({
       database: v3.object({ hosts: v3.array(v3.string()), mode: v3.enum(modes) }),
+      replicas: v3.array(v3.array(v3.string())),
       retries: v3.coerce.number().default(3).transform(String),
     }),
     wrapped: v3.object({ hosts: v3.array(v3.string()).optional() }),
@@ -22,6 +23,7 @@ const engines = [
     name: "classic",
     schema: z.object({
       database: z.object({ hosts: z.array(z.string()), mode: z.enum(modes) }),
+      replicas: z.array(z.array(z.string())),
       retries: z.coerce.number().default(3).transform(String),
     }),
     wrapped: z.object({ hosts: z.array(z.string()).optional() }),
@@ -30,6 +32,7 @@ const engines = [
     name: "mini",
     schema: mini.object({
       database: mini.object({ hosts: mini.array(mini.string()), mode: mini.enum(modes) }),
+      replicas: mini.array(mini.array(mini.string())),
       retries: mini.pipe(mini._default(mini.coerce.number(), 3), mini.transform(String)),
     }),
     wrapped: mini.object({ hosts: mini.optional(mini.array(mini.string())) }),
@@ -46,6 +49,7 @@ describe.each(engines)("$name config schemas", ({ schema, wrapped }) => {
       },
       mode: { defaultValue: "read", description: "Access mode", overrides: { local: "write" } },
     },
+    replicas: { defaultValue: [["local"]], description: "Replica groups" },
     retries: { defaultValue: "02", description: "Retry count" },
   } satisfies ConfigValueForType<typeof schema, typeof environment.allowed>;
 
@@ -55,6 +59,7 @@ describe.each(engines)("$name config schemas", ({ schema, wrapped }) => {
 
   it("infers the parsed output and validates JSON overrides before freezing", () => {
     vi.stubEnv("DATABASE_HOSTS", '["primary","replica"]');
+    vi.stubEnv("REPLICAS", '[["a","b"],["c"]]');
 
     const params: ConfigParams<typeof schema, typeof environment.allowed> = {
       config,
@@ -68,13 +73,18 @@ describe.each(engines)("$name config schemas", ({ schema, wrapped }) => {
     expectTypeOf(result.retries).toEqualTypeOf<string>();
     expect(result).toEqual({
       database: { hosts: ["primary", "replica"], mode: "write" },
+      replicas: [["a", "b"], ["c"]],
       retries: "2",
     });
     expect(Object.isFrozen(result.database.hosts)).toBe(true);
   });
 
   it("applies schema defaults when no value reaches the parser", () => {
-    const params = { config: { database: config.database }, environment, schema };
+    const params = {
+      config: { database: config.database, replicas: config.replicas },
+      environment,
+      schema,
+    };
     // @ts-expect-error Exercise a JavaScript caller that omits a defaulted output field.
     expect(createConfig(params)).toMatchObject({ retries: "3" });
   });
@@ -82,6 +92,7 @@ describe.each(engines)("$name config schemas", ({ schema, wrapped }) => {
   it.each([
     { key: "DATABASE_HOSTS", value: '["primary",42]', path: ["database", "hosts", 1] },
     { key: "DATABASE_HOSTS", value: "not JSON", path: ["database", "hosts"] },
+    { key: "REPLICAS", value: '[["a",42]]', path: ["replicas", 0, 1] },
     { key: "DATABASE_MODE", value: "other", path: ["database", "mode"] },
   ])("reports $key=$value as a bad request with its issue path", ({ key, value, path }) => {
     vi.stubEnv(key, value);
@@ -145,11 +156,18 @@ describe("invalid schema inputs", () => {
   });
 });
 
-it("preserves explicit config output types across engines", () => {
+it("preserves explicit output types through generic config wrappers", () => {
   const params: ConfigParams<{ accessMode: "read" | "write" }, typeof environment.allowed> = {
     config: { accessMode: { defaultValue: "read", description: "Database mode" } },
     environment,
     schema: mini.object({ accessMode: mini.enum(modes) }),
   };
-  expectTypeOf(createConfig(params).accessMode).toEqualTypeOf<"read" | "write">();
+
+  function fromParams<T extends Record<string, unknown>, E extends readonly string[]>(
+    options: ConfigParams<T, E>,
+  ): Readonly<T> {
+    return createConfig(options);
+  }
+
+  expectTypeOf(fromParams(params).accessMode).toEqualTypeOf<"read" | "write">();
 });
