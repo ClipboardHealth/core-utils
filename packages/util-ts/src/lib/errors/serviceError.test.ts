@@ -367,6 +367,25 @@ describe(ServiceError, () => {
       });
     });
 
+    it("escapes only symbol segments in Zod pointers", () => {
+      const error = ServiceError.fromZodError({
+        issues: [{ message: "Invalid key", path: ["a/b~c", 0, Symbol("a/b~1")] }],
+      });
+
+      expect(error.toJsonApi().errors[0]?.source).toStrictEqual({
+        pointer: "/a/b~c/0/Symbol(a~1b~01)",
+      });
+    });
+
+    it("keeps symbol descriptions literal for non-pointer sources", () => {
+      const error = ServiceError.fromZodError(
+        { issues: [{ message: "Invalid key", path: [Symbol("a/b~1")] }] },
+        { source: "parameter" },
+      );
+
+      expect(error.toJsonApi().errors[0]?.source).toStrictEqual({ parameter: "/Symbol(a/b~1)" });
+    });
+
     it("uses specified source in constructor", () => {
       const input = {
         issues: [
@@ -736,6 +755,19 @@ describe(ServiceError, () => {
       const result = ServiceError.merge(error1, error2, error3);
 
       expect(result.status).toBe(422);
+    });
+
+    it("preserves the status of empty errors without adding or changing issues", () => {
+      const empty = new ServiceError({ issues: [] });
+      const invalid = new ServiceError({ issues: [{ code: ERROR_CODES.badRequest }] });
+
+      const merged = ServiceError.merge(invalid, empty);
+
+      expect(merged.status).toBe(500);
+      expect(merged.issues).toStrictEqual(invalid.issues);
+      expect(merged.toJsonApi().errors[0]?.status).toBe("400");
+      expect(ServiceError.merge(empty, invalid).status).toBe(500);
+      expect(ServiceError.merge(merged, invalid).status).toBe(500);
     });
 
     it("generates new ID for merged error", () => {

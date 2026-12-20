@@ -141,7 +141,7 @@ export class ServiceError extends Error {
   ): ServiceError {
     return new ServiceError({
       cause: error,
-      issues: error.issues.map(fromZodIssue),
+      issues: error.issues.map((issue) => toServiceIssue(issue, options?.source)),
       source: options?.source,
     });
   }
@@ -170,10 +170,16 @@ export class ServiceError extends Error {
     const additionalErrors = errors.map((error_) =>
       error_ instanceof ServiceError ? error_ : ServiceError.fromUnknown(error_),
     );
-    return new ServiceError({
+    const merged = new ServiceError({
       cause: firstError.cause ?? firstError,
       issues: [...firstError.issues, ...additionalErrors.flatMap((error_) => error_.issues)],
     });
+    // An empty error contributes a status even though it contributes no issues.
+    const status = additionalErrors.reduce(
+      (highest, current) => (current.status > highest ? current.status : highest),
+      firstError.status,
+    );
+    return Object.assign(merged, { status });
   }
 
   /**
@@ -282,10 +288,21 @@ export class ServiceError extends Error {
 }
 
 export function fromZodIssue<T extends ZodIssueLike>(issue: T): ServiceIssue {
+  return toServiceIssue(issue);
+}
+
+function toServiceIssue(issue: ZodIssueLike, source: ErrorSource = "pointer"): ServiceIssue {
   return {
     code: ERROR_CODES.badRequest,
     message: issue.message,
-    path: issue.path.map((segment) => (typeof segment === "number" ? segment : String(segment))),
+    path: issue.path.map((segment) => {
+      if (typeof segment !== "symbol") {
+        return segment;
+      }
+
+      const key = String(segment);
+      return source === "pointer" ? key.replaceAll("~", "~0").replaceAll("/", "~1") : key;
+    }),
   };
 }
 
