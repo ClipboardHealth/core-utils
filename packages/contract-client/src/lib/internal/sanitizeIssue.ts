@@ -53,7 +53,7 @@ class MapEntry {
 }
 
 interface PathStep {
-  known: boolean;
+  keyKind: "known" | "dynamic" | "unknown";
   schemas: unknown[];
   indexedFallback?: unknown[];
 }
@@ -79,9 +79,9 @@ export function sanitizeIssue(issue: SchemaIssue, schema: unknown): ContractVali
       const key = typeof segment === "object" ? segment.key : segment;
       const context = { seen: new Set<unknown>(), budget, key };
       const steps: PathStep[] = schemas.flatMap((candidate) =>
-        expandSchemas(candidate, context).map((expanded) => {
+        expandSchemas(candidate, context).map((expanded): PathStep => {
           if (budget.remaining <= 0) {
-            return { known: false, schemas: [] };
+            return { keyKind: "unknown", schemas: [] };
           }
           budget.remaining -= 1;
           return stepSchema(expanded, key);
@@ -93,7 +93,12 @@ export function sanitizeIssue(issue: SchemaIssue, schema: unknown): ContractVali
       if (schemas.length === 0) {
         schemas = [...new Set(steps.flatMap((step) => step.indexedFallback ?? []))];
       }
-      return typeof key !== "symbol" && budget.remaining > 0 && steps.some((step) => step.known)
+      // Issues do not identify the failing pipeline stage or branch. A dynamic key
+      // can look like a declared field or array index in a different candidate.
+      return typeof key !== "symbol" &&
+        budget.remaining > 0 &&
+        steps.some((step) => step.keyKind === "known") &&
+        !steps.some((step) => step.keyKind === "dynamic")
         ? String(key)
         : "*";
     } catch {
@@ -201,8 +206,8 @@ function stepSchema(schema: TraversableSchema, key: PropertyKey): PathStep {
   if (schema instanceof MapEntry) {
     const children = key === "key" || key === "value" ? [schema.schemas[key]] : [];
     return schema.schemas.version === 3
-      ? { known: false, schemas: children }
-      : { known: false, schemas: [], indexedFallback: children };
+      ? { keyKind: "unknown", schemas: children }
+      : { keyKind: "unknown", schemas: [], indexedFallback: children };
   }
   return schema.version === 4 ? stepV4Schema(schema.definition, key) : stepV3Schema(schema, key);
 }
@@ -218,11 +223,11 @@ function stepV3Schema(schema: ZodV3Schema, key: PropertyKey): PathStep {
       return stepTuple(definition, key, 3);
     case z.ZodFirstPartyTypeKind.ZodRecord:
     case z.ZodFirstPartyTypeKind.ZodSet:
-      return { known: false, schemas: [definition["valueType"]] };
+      return { keyKind: "dynamic", schemas: [definition["valueType"]] };
     case z.ZodFirstPartyTypeKind.ZodMap:
-      return { known: false, schemas: [mapEntry(definition, 3)] };
+      return { keyKind: "dynamic", schemas: [mapEntry(definition, 3)] };
     default:
-      return { known: false, schemas: [] };
+      return { keyKind: "unknown", schemas: [] };
   }
 }
 
@@ -235,20 +240,20 @@ function stepV4Schema(definition: Definition, key: PropertyKey): PathStep {
     case "tuple":
       return stepTuple(definition, key, 4);
     case "record":
-      return { known: false, schemas: [definition["valueType"]] };
+      return { keyKind: "dynamic", schemas: [definition["valueType"]] };
     case "set":
-      return { known: false, schemas: [], indexedFallback: [definition["valueType"]] };
+      return { keyKind: "unknown", schemas: [], indexedFallback: [definition["valueType"]] };
     case "map":
       // A v4 map can prefix a value issue with the map key instead of an entry index and side.
       return {
-        known: false,
+        keyKind: "dynamic",
         schemas:
           typeof key === "number"
             ? [definition["valueType"], mapEntry(definition, 4)]
             : [definition["valueType"]],
       };
     default:
-      return { known: false, schemas: [] };
+      return { keyKind: "unknown", schemas: [] };
   }
 }
 
@@ -259,35 +264,43 @@ function mapEntry(definition: Definition, version: 3 | 4): MapEntry {
 function stepObject(parameters: { shape: unknown; catchall: unknown; key: PropertyKey }): PathStep {
   const { shape, catchall, key } = parameters;
   if (!isRecord(shape)) {
-    return { known: false, schemas: [] };
+    return { keyKind: "unknown", schemas: [] };
   }
   if (Object.hasOwn(shape, key)) {
     return stepChild(Reflect.get(shape, key));
   }
-  return { known: false, schemas: isDefined(catchall) ? [catchall] : [] };
+  const fallback = readZodSchema(catchall);
+  if (
+    isNil(fallback) ||
+    fallback.definition["typeName"] === z.ZodFirstPartyTypeKind.ZodNever ||
+    fallback.definition["type"] === "never"
+  ) {
+    return { keyKind: "unknown", schemas: [] };
+  }
+  return { keyKind: "dynamic", schemas: [catchall] };
 }
 
 function stepChild(child: unknown): PathStep {
   return isDefined(readZodSchema(child))
-    ? { known: true, schemas: [child] }
-    : { known: false, schemas: [] };
+    ? { keyKind: "known", schemas: [child] }
+    : { keyKind: "unknown", schemas: [] };
 }
 
 function stepArray(element: unknown, key: PropertyKey): PathStep {
-  return typeof key === "number" ? stepChild(element) : { known: false, schemas: [] };
+  return typeof key === "number" ? stepChild(element) : { keyKind: "unknown", schemas: [] };
 }
 
 function stepTuple(definition: Definition, key: PropertyKey, version: 3 | 4): PathStep {
   const items = definition["items"];
   if (typeof key !== "number" || !isSchemaArray(items)) {
-    return { known: false, schemas: [] };
+    return { keyKind: "unknown", schemas: [] };
   }
   if (key < items.length) {
     return stepChild(items[key]);
   }
   // Preserve v3's excess-item indices. A v4 index needs a matching item or rest schema.
   return isNil(definition["rest"])
-    ? { known: version === 3, schemas: [] }
+    ? { keyKind: version === 3 ? "known" : "unknown", schemas: [] }
     : stepChild(definition["rest"]);
 }
 

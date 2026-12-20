@@ -275,6 +275,17 @@ describe(sanitizeIssue, () => {
         path: ["patient@example.com", "name"],
         expected: "*.name",
       },
+      { schema: z4.union([z4.strictObject({}), OBJECT_V4]), path: ["name"], expected: "name" },
+      {
+        schema: z4.intersection(z4.record(z4.string(), OBJECT_V4), z4.object({ entry: OBJECT_V4 })),
+        path: ["entry", "name"],
+        expected: "*.name",
+      },
+      {
+        schema: z4.union([z4.object({}).catchall(OBJECT_V4), z4.object({ entry: OBJECT_V4 })]),
+        path: ["entry", "name"],
+        expected: "*.name",
+      },
       { schema: z4.looseObject({}), path: ["patient@example.com", "name"], expected: "*.*" },
       { schema: OBJECT_V4, path: ["unknown", "name"], expected: "*.*" },
       { schema: z4.array(OBJECT_V4), path: [0, "name"], expected: "0.name" },
@@ -296,6 +307,14 @@ describe(sanitizeIssue, () => {
     });
 
     it.each([
+      {
+        schema: z4
+          .map(z4.number(), OBJECT_V4)
+          .transform((entries) => [...entries.values()])
+          .pipe(z4.array(OBJECT_V4)),
+        input: new Map([[123456, { name: 1 }]]),
+        expected: "*.name",
+      },
       {
         schema: z4.map(z4.string(), OBJECT_V4),
         input: new Map([["private", { name: 1 }]]),
