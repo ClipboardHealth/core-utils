@@ -10,7 +10,7 @@ import { type ContractRouterClient, oc, ValidationError } from "@orpc/contract";
 import { RequestValidationPlugin, ResponseValidationPlugin } from "@orpc/contract/plugins";
 import { StandardOpenAPISerializer } from "@orpc/openapi-client/standard";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import {
   type ContractClient,
