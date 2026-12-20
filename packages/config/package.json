@@ -31,6 +31,6 @@
     "zod": "3.25.76"
   },
   "peerDependencies": {
-    "zod": "^3"
+    "zod": "^3.25.76"
   }
 }

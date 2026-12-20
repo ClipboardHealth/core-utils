@@ -1,14 +1,15 @@
-import { isDefined } from "@clipboard-health/util-ts";
+import { isDefined, isRecord } from "@clipboard-health/util-ts";
 import decamelize from "decamelize";
-import { z } from "zod";
+import { z } from "zod/v3";
 
-import type { ConfigValue, ConfigValueMap } from "../types";
+import type { ConfigSchema, ConfigValue, ConfigValueMap } from "../types";
+import { getV4Definition } from "./getV4Definition";
 
 interface ResolveParams<SchemaT extends Record<string, unknown>> {
-  config: Readonly<ConfigValueMap<SchemaT, readonly string[]>>;
+  config: Readonly<ConfigValueMap<ConfigSchema<SchemaT>, readonly string[]>>;
   environment: string;
   path: readonly string[];
-  schema: z.ZodType<SchemaT>;
+  schema: ConfigSchema<SchemaT>;
 }
 
 type ResolveConfigValueParams = {
@@ -22,7 +23,7 @@ export function resolve<SchemaT extends Record<string, unknown>>(
 
   return Object.fromEntries(
     Object.entries(config).map<[string, unknown]>(
-      ([key, value]: [string, ConfigValueMap<SchemaT, readonly string[]>]) => [
+      ([key, value]: [string, ConfigValueMap<ConfigSchema<SchemaT>, readonly string[]>]) => [
         key,
         isConfigValue(value)
           ? resolveConfigValue({ ...rest, path: [...path, key], value })
@@ -57,8 +58,12 @@ function resolveConfigValue(params: ResolveConfigValueParams): unknown {
   return value.defaultValue;
 }
 
-function parseEnvironmentVariable(value: unknown, schema: z.ZodType<unknown> | undefined): unknown {
-  if (schema instanceof z.ZodArray && typeof value === "string") {
+function parseEnvironmentVariable(value: string, schema: unknown): unknown {
+  const def = getV4Definition(schema);
+  if (
+    schema instanceof z.ZodArray ||
+    (def?.["type"] === "array" && getV4Definition(def["element"]))
+  ) {
     try {
       return JSON.parse(value);
     } catch {
@@ -69,21 +74,17 @@ function parseEnvironmentVariable(value: unknown, schema: z.ZodType<unknown> | u
   return value;
 }
 
-function isZodObject(
-  schema: z.ZodType<unknown> | undefined,
-): schema is z.ZodObject<Record<string, z.ZodType<unknown>>> {
-  return schema instanceof z.ZodObject;
-}
-
-function getSchema(
-  path: readonly string[],
-  schema: z.ZodType<unknown>,
-): z.ZodType<unknown> | undefined {
-  return path.reduce<z.ZodType<unknown> | undefined>((result, key) => {
-    if (!isZodObject(result)) {
-      return undefined;
+function getSchema(path: readonly string[], schema: unknown): unknown {
+  return path.reduce<unknown>((result, key) => {
+    if (result instanceof z.ZodObject) {
+      return result.shape[key];
     }
 
-    return result.shape[key];
+    const def = getV4Definition(result);
+    if (def?.["type"] === "object" && isRecord(def["shape"])) {
+      return def["shape"][key];
+    }
+
+    return undefined;
   }, schema);
 }

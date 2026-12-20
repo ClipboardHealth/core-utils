@@ -59,7 +59,7 @@ npm install @clipboard-health/config
 import { ok } from "node:assert/strict";
 
 import { createConfig } from "@clipboard-health/config";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const allowed = ["local", "development", "production"] as const;
 type Allowed = (typeof allowed)[number];

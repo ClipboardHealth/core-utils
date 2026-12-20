@@ -1,8 +1,10 @@
-import { deepFreeze, ServiceError } from "@clipboard-health/util-ts";
+import { deepFreeze, isRecord, ServiceError } from "@clipboard-health/util-ts";
 import dotenv from "dotenv";
+import { safeParse } from "zod/v4/core";
 
+import { getV4Definition } from "./internal/getV4Definition";
 import { resolve } from "./internal/resolver";
-import type { ConfigParams } from "./types";
+import type { ConfigParams, ConfigSchema } from "./types";
 
 dotenv.config();
 
@@ -50,7 +52,7 @@ dotenv.config();
  * import { ok } from "node:assert/strict";
  *
  * import { createConfig } from "@clipboard-health/config";
- * import { z } from "zod";
+ * import { z } from "zod/v3";
  *
  * const allowed = ["local", "development", "production"] as const;
  * type Allowed = (typeof allowed)[number];
@@ -120,11 +122,31 @@ dotenv.config();
 export function createConfig<
   const SchemaT extends Record<string, unknown>,
   const EnvironmentT extends readonly string[],
->(params: Readonly<ConfigParams<SchemaT, EnvironmentT>>): Readonly<SchemaT> {
+>(params: Readonly<ConfigParams<SchemaT, EnvironmentT>>): Readonly<SchemaT>;
+export function createConfig<
+  const SchemaT extends Record<string, unknown>,
+  const EnvironmentT extends readonly string[],
+>(params: Readonly<ConfigParams<ConfigSchema<SchemaT>, EnvironmentT>>): Readonly<SchemaT>;
+export function createConfig(
+  params: Readonly<ConfigParams<Record<string, unknown>, readonly string[]>>,
+): Readonly<Record<string, unknown>> {
   const { config, environment, schema } = params;
   const { current } = environment;
 
-  const result = schema.safeParse(resolve({ config, environment: current, path: [], schema }));
+  if (
+    typeof schema !== "object" ||
+    schema === null ||
+    ("_zod" in schema
+      ? !getV4Definition(schema)
+      : !isRecord(schema._def) ||
+        typeof schema._parse !== "function" ||
+        typeof schema.safeParse !== "function")
+  ) {
+    throw new ServiceError("Expected a Zod schema for config validation");
+  }
+
+  const values = resolve({ config, environment: current, path: [], schema });
+  const result = "_zod" in schema ? safeParse(schema, values) : schema.safeParse(values);
   if (!result.success) {
     throw ServiceError.fromZodError(result.error);
   }

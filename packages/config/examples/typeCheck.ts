@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-expressions */
 import { createConfig } from "@clipboard-health/config";
 import { booleanString } from "@clipboard-health/contract-core";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const config = createConfig({
   config: {

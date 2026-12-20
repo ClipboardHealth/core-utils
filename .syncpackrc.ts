@@ -28,6 +28,7 @@ export default {
       dependencies: ["zod"],
       dependencyTypes: ["peer"],
       packages: [
+        "@clipboard-health/config",
         "@clipboard-health/contract-client",
         "@clipboard-health/contract-core",
         "@clipboard-health/testing-core",
