@@ -1,5 +1,10 @@
-import { z } from "zod";
+import { ok } from "node:assert/strict";
 
+import { z as v3 } from "zod/v3";
+import { z } from "zod/v4";
+import * as mini from "zod/v4-mini";
+
+import { isZodErrorLike } from "../errors/isZodErrorLike";
 import { ERROR_CODES, ServiceError } from "../errors/serviceError";
 import { isLeft, isRight, type Left, type Right } from "./either";
 import {
@@ -330,8 +335,48 @@ describe("ServiceResult", () => {
   });
 
   describe(fromSafeParseReturnType, () => {
+    it("preserves inferred and explicit output types for a transforming schema", () => {
+      const parsed = v3
+        .string()
+        .transform((value) => value.length)
+        .safeParse("abc");
+
+      const inferred = fromSafeParseReturnType(parsed);
+      const explicit = fromSafeParseReturnType<number>(parsed);
+      const withInput = fromSafeParseReturnType<string, number>(parsed);
+
+      expectTypeOf(inferred).toEqualTypeOf<ServiceResult<number>>();
+      expectTypeOf(explicit).toEqualTypeOf<ServiceResult<number>>();
+      expectTypeOf(withInput).toEqualTypeOf<ServiceResult<number>>();
+      expect(withInput).toStrictEqual(success(3));
+    });
+
+    describe.each([
+      { version: "v3", schema: v3.array(v3.string()) },
+      { version: "v4", schema: z.array(z.string()) },
+      { version: "v4 mini", schema: mini.array(mini.string()) },
+    ])("Zod $version", ({ schema }) => {
+      it("returns the parsed data", () => {
+        const result = fromSafeParseReturnType(schema.safeParse(["valid"]));
+
+        expectTypeOf(result).toEqualTypeOf<ServiceResult<string[]>>();
+        expect(result).toStrictEqual(success(["valid"]));
+      });
+
+      it("recognizes the error and preserves it as the cause of a bad request", () => {
+        const parsed = schema.safeParse([42]);
+        const result = fromSafeParseReturnType(parsed);
+
+        ok(!parsed.success && isFailure(result));
+        expect(isZodErrorLike(parsed.error)).toBe(true);
+        expect(result.error.cause).toBe(parsed.error);
+        expect(result.error.status).toBe(400);
+        expect(result.error.issues).toMatchObject([{ code: ERROR_CODES.badRequest, path: [0] }]);
+      });
+    });
+
     it("returns success result when parse succeeds", () => {
-      const schema = z.string();
+      const schema = v3.string();
       const input = "test";
 
       const actual = fromSafeParseReturnType(schema.safeParse(input));
@@ -342,7 +387,7 @@ describe("ServiceResult", () => {
     });
 
     it("returns failure result when parse fails", () => {
-      const schema = z.string();
+      const schema = v3.string();
       const input = 42;
 
       const actual = fromSafeParseReturnType(schema.safeParse(input));
@@ -362,9 +407,9 @@ describe("ServiceResult", () => {
     });
 
     it("handles complex schema validation", () => {
-      const schema = z.object({
-        name: z.string(),
-        age: z.number().min(0),
+      const schema = v3.object({
+        name: v3.string(),
+        age: v3.number().min(0),
       });
       const input = { name: 123, age: -5 };
 

@@ -1,10 +1,28 @@
 import { ok } from "node:assert/strict";
 
-import { ZodError } from "zod";
+import { ZodError } from "zod/v3";
 
-import { ERROR_CODES, ServiceError, type ServiceErrorParams } from "./serviceError";
+import { ERROR_CODES, fromZodIssue, ServiceError, type ServiceErrorParams } from "./serviceError";
 
 class TestServiceError extends ServiceError {}
+
+describe(fromZodIssue, () => {
+  it("accepts inline v3 issues with code-specific fields", () => {
+    const issue = fromZodIssue({
+      code: "invalid_type",
+      expected: "string",
+      received: "number",
+      path: ["items", 0],
+      message: "Expected a string",
+    });
+
+    expect(issue).toStrictEqual({
+      code: ERROR_CODES.badRequest,
+      path: ["items", 0],
+      message: "Expected a string",
+    });
+  });
+});
 
 describe(ServiceError, () => {
   describe("fromZodLike", () => {
@@ -262,7 +280,7 @@ describe(ServiceError, () => {
     expect(actual.status).toBe(422);
   });
 
-  it("creates error with default message when issues array is empty", () => {
+  it("uses the default message and internal status when issues are empty", () => {
     const input = {
       issues: [],
     };
@@ -270,6 +288,7 @@ describe(ServiceError, () => {
     const actual = new ServiceError(input);
 
     expect(actual.message).toBe("[unknown]");
+    expect(actual.status).toBe(500);
     expect(actual.issues).toHaveLength(0);
   });
 
@@ -346,6 +365,25 @@ describe(ServiceError, () => {
       expect(jsonApi.errors[0].source).toStrictEqual({
         pointer: "/data/attributes/email",
       });
+    });
+
+    it("escapes only symbol segments in Zod pointers", () => {
+      const error = ServiceError.fromZodError({
+        issues: [{ message: "Invalid key", path: ["a/b~c", 0, Symbol("a/b~1")] }],
+      });
+
+      expect(error.toJsonApi().errors[0]?.source).toStrictEqual({
+        pointer: "/a/b~c/0/Symbol(a~1b~01)",
+      });
+    });
+
+    it("keeps symbol descriptions literal for non-pointer sources", () => {
+      const error = ServiceError.fromZodError(
+        { issues: [{ message: "Invalid key", path: [Symbol("a/b~1")] }] },
+        { source: "parameter" },
+      );
+
+      expect(error.toJsonApi().errors[0]?.source).toStrictEqual({ parameter: "/Symbol(a/b~1)" });
     });
 
     it("uses specified source in constructor", () => {
@@ -717,6 +755,19 @@ describe(ServiceError, () => {
       const result = ServiceError.merge(error1, error2, error3);
 
       expect(result.status).toBe(422);
+    });
+
+    it("preserves the status of empty errors without adding or changing issues", () => {
+      const empty = new ServiceError({ issues: [] });
+      const invalid = new ServiceError({ issues: [{ code: ERROR_CODES.badRequest }] });
+
+      const merged = ServiceError.merge(invalid, empty);
+
+      expect(merged.status).toBe(500);
+      expect(merged.issues).toStrictEqual(invalid.issues);
+      expect(merged.toJsonApi().errors[0]?.status).toBe("400");
+      expect(ServiceError.merge(empty, invalid).status).toBe(500);
+      expect(ServiceError.merge(merged, invalid).status).toBe(500);
     });
 
     it("generates new ID for merged error", () => {

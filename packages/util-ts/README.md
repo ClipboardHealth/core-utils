@@ -36,7 +36,7 @@ See `./src/lib` for each utility.
 import { deepEqual, strictEqual } from "node:assert/strict";
 
 import { ERROR_CODES, ServiceError } from "@clipboard-health/util-ts";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 {
   const error = new ServiceError("boom");
@@ -54,7 +54,10 @@ try {
   const serviceError = ServiceError.fromZodError(
     new z.ZodError([{ code: "custom", path: ["foo"], message: "boom" }]),
   );
-  strictEqual(serviceError.toString(), `ServiceError[${serviceError.id}]: [badRequest]: boom`);
+  strictEqual(
+    serviceError.toString(),
+    `ServiceError[${serviceError.id}]: [badRequest]: boom at "foo"`,
+  );
 }
 
 {
@@ -84,7 +87,7 @@ try {
 
   strictEqual(
     multipleIssues.toString(),
-    `ServiceError[${multipleIssues.id}]: [badRequest]: Invalid email format; [unprocessableEntity]: Phone number too short`,
+    `ServiceError[${multipleIssues.id}]: [badRequest]: Invalid email format at "data.attributes.email"; [unprocessableEntity]: Phone number too short at "data.attributes.phoneNumber"`,
   );
 
   deepEqual(multipleIssues.toJsonApi(), {
@@ -299,7 +302,7 @@ ok(failureResult.error.issues[0]?.message?.includes("Parse error") === true);
 import { ok, strictEqual } from "node:assert/strict";
 
 import { fromSafeParseReturnType, isFailure, isSuccess } from "@clipboard-health/util-ts";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 const schema = z.object({ name: z.string(), age: z.number() });
 

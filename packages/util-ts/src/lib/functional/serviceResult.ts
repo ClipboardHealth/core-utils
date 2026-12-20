@@ -1,7 +1,18 @@
-import type { SafeParseReturnType } from "zod";
-
+import type { ZodErrorLike } from "../errors/isZodErrorLike";
 import { ServiceError, type ServiceErrorParams } from "../errors/serviceError";
 import { type Either, type Left, mapLeft, type Right } from "./either";
+
+export interface SafeParseSuccessLike<T> {
+  readonly success: true;
+  readonly data: T;
+}
+
+export interface SafeParseErrorLike {
+  readonly success: false;
+  readonly error: ZodErrorLike;
+}
+
+export type SafeParseReturnTypeLike<T> = SafeParseSuccessLike<T> | SafeParseErrorLike;
 
 export interface Success<A> {
   readonly isSuccess: true;
@@ -193,13 +204,12 @@ export function tryCatch<A>(
 }
 
 /**
- * Converts a Zod SafeParseReturnType into a ServiceResult.
+ * Converts a Zod safeParse result into a ServiceResult.
  * If the parse was successful, returns a success ServiceResult with the parsed data.
  * If the parse failed, returns a failure ServiceResult with the validation errors.
  *
- * @template A The type of the successfully parsed value
- * @param value The SafeParseReturnType from a Zod schema parse
- * @returns A ServiceResult<A>
+ * Supply the output type alone or both input and output types for a transforming schema.
+ * @param value The result of a Zod schema's safeParse call
  *
  * @example
  * <embedex source="packages/util-ts/examples/fromSafeParseReturnType.ts">
@@ -208,7 +218,7 @@ export function tryCatch<A>(
  * import { ok, strictEqual } from "node:assert/strict";
  *
  * import { fromSafeParseReturnType, isFailure, isSuccess } from "@clipboard-health/util-ts";
- * import { z } from "zod";
+ * import { z } from "zod/v4";
  *
  * const schema = z.object({ name: z.string(), age: z.number() });
  *
@@ -227,9 +237,9 @@ export function tryCatch<A>(
  *
  * </embedex>
  */
-export function fromSafeParseReturnType<A>(
-  value: SafeParseReturnType<unknown, A>,
-): ServiceResult<A> {
+export function fromSafeParseReturnType<Input, Output = Input>(
+  value: SafeParseReturnTypeLike<Output>,
+): ServiceResult<Output> {
   return value.success ? success(value.data) : failure(ServiceError.fromZodError(value.error));
 }
 

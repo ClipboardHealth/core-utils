@@ -2,7 +2,7 @@
 import { ok, strictEqual } from "node:assert/strict";
 
 import { fromSafeParseReturnType, isFailure, isSuccess } from "@clipboard-health/util-ts";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 const schema = z.object({ name: z.string(), age: z.number() });
 
