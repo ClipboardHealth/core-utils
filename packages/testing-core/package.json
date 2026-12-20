@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/testing-core",
-  "version": "2.14.6",
+  "version": "2.15.0",
   "description": "TypeScript-friendly testing utilities.",
   "keywords": [
     "expect",
