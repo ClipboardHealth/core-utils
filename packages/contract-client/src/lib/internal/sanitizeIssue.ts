@@ -6,6 +6,47 @@ import { type ContractValidationIssue } from "../contractClientError";
 
 const MAX_SCHEMA_WORK = 1024;
 const ZOD_V3_KINDS = new Set<unknown>(Object.values(z.ZodFirstPartyTypeKind));
+const ZOD_V4_TYPES = new Set<unknown>([
+  "string",
+  "number",
+  "int",
+  "boolean",
+  "bigint",
+  "symbol",
+  "null",
+  "undefined",
+  "void",
+  "never",
+  "any",
+  "unknown",
+  "date",
+  "object",
+  "record",
+  "file",
+  "array",
+  "tuple",
+  "union",
+  "intersection",
+  "map",
+  "set",
+  "enum",
+  "literal",
+  "nullable",
+  "optional",
+  "nonoptional",
+  "success",
+  "transform",
+  "default",
+  "prefault",
+  "catch",
+  "nan",
+  "pipe",
+  "readonly",
+  "template_literal",
+  "promise",
+  "lazy",
+  "custom",
+]);
 
 class MapEntry {
   public constructor(public readonly schemas: { version: 3 | 4; key: unknown; value: unknown }) {}
@@ -174,7 +215,7 @@ function stepV3Schema(schema: ZodV3Schema, key: PropertyKey): PathStep {
     case z.ZodFirstPartyTypeKind.ZodArray:
       return stepArray(definition["type"], key);
     case z.ZodFirstPartyTypeKind.ZodTuple:
-      return stepTuple(definition, key);
+      return stepTuple(definition, key, 3);
     case z.ZodFirstPartyTypeKind.ZodRecord:
     case z.ZodFirstPartyTypeKind.ZodSet:
       return { known: false, schemas: [definition["valueType"]] };
@@ -192,7 +233,7 @@ function stepV4Schema(definition: Definition, key: PropertyKey): PathStep {
     case "array":
       return stepArray(definition["element"], key);
     case "tuple":
-      return stepTuple(definition, key);
+      return stepTuple(definition, key, 4);
     case "record":
       return { known: false, schemas: [definition["valueType"]] };
     case "set":
@@ -236,7 +277,7 @@ function stepArray(element: unknown, key: PropertyKey): PathStep {
   return typeof key === "number" ? stepChild(element) : { known: false, schemas: [] };
 }
 
-function stepTuple(definition: Definition, key: PropertyKey): PathStep {
+function stepTuple(definition: Definition, key: PropertyKey, version: 3 | 4): PathStep {
   const items = definition["items"];
   if (typeof key !== "number" || !isSchemaArray(items)) {
     return { known: false, schemas: [] };
@@ -244,7 +285,10 @@ function stepTuple(definition: Definition, key: PropertyKey): PathStep {
   if (key < items.length) {
     return stepChild(items[key]);
   }
-  return isNil(definition["rest"]) ? { known: true, schemas: [] } : stepChild(definition["rest"]);
+  // Preserve v3's excess-item indices. A v4 index needs a matching item or rest schema.
+  return isNil(definition["rest"])
+    ? { known: version === 3, schemas: [] }
+    : stepChild(definition["rest"]);
 }
 
 /** Structural checks also recognize schemas from a different copy of Zod. */
@@ -260,7 +304,8 @@ function readZodSchema(schema: unknown): ZodSchema | undefined {
   if (
     isRecord(internals) &&
     isRecord(internals["def"]) &&
-    typeof internals["def"]["type"] === "string"
+    ZOD_V4_TYPES.has(internals["def"]["type"]) &&
+    typeof internals["run"] === "function"
   ) {
     return { version: 4, definition: internals["def"] };
   }

@@ -209,6 +209,7 @@ describe(sanitizeIssue, () => {
   describe("zod/v4 classic and mini", () => {
     const OBJECT_V4 = z4.object({ name: z4.string() });
     const OBJECT_MINI = z4Mini.object({ name: z4Mini.string() });
+    const foreignInternals = { run: OBJECT_MINI._zod.run };
 
     it.each([
       OBJECT_V4.optional(),
@@ -334,7 +335,7 @@ describe(sanitizeIssue, () => {
     );
 
     it("recognizes foreign v4 definitions only from the Zod vendor", () => {
-      const _zod = { def: { type: "object", shape: { name: z4.string() } } };
+      const _zod = { ...foreignInternals, def: { type: "object", shape: { name: z4.string() } } };
       const issue = { message: "private", path: ["name"] };
       expect(sanitizeIssue(issue, { ...FOREIGN_ZOD, _zod })).toEqual({ path: "name" });
       expect(sanitizeIssue(issue, { "~standard": { vendor: "other" }, _zod })).toEqual({
@@ -345,6 +346,7 @@ describe(sanitizeIssue, () => {
     it.each([
       { type: "object", shape: [] },
       { type: "object", shape: { name: "invalid" } },
+      { type: "object", shape: { name: { ...FOREIGN_ZOD, _zod: { def: { type: "unknown" } } } } },
       {
         type: "object",
         get shape(): never {
@@ -355,7 +357,7 @@ describe(sanitizeIssue, () => {
       { type: "union", options: undefined },
       { type: "unknown" },
     ])("masks malformed v4 $type definitions", (def) => {
-      const schema = { ...FOREIGN_ZOD, _zod: { def } };
+      const schema = { ...FOREIGN_ZOD, _zod: { ...foreignInternals, def } };
       expect(sanitizeIssue({ message: "private", path: ["name", "private"] }, schema)).toEqual({
         path: "*.*",
       });
@@ -364,12 +366,31 @@ describe(sanitizeIssue, () => {
     it.each([
       { type: "array" },
       { type: "array", element: { ...FOREIGN_ZOD, _zod: { def: {} } } },
+      {
+        type: "array",
+        element: { ...FOREIGN_ZOD, _zod: { ...foreignInternals, def: { type: "unsupported" } } },
+      },
       { type: "tuple", items: [undefined] },
       { type: "tuple", items: [], rest: "invalid" },
     ])("masks indices in a malformed v4 $type", (def) => {
-      const schema = { ...FOREIGN_ZOD, _zod: { def } };
+      const schema = { ...FOREIGN_ZOD, _zod: { ...foreignInternals, def } };
       expect(sanitizeIssue({ message: "private", path: [0, "name"] }, schema)).toEqual({
         path: "*.*",
+      });
+    });
+
+    it("masks excess indices when a v4 tuple has no matching schema", () => {
+      const schema = {
+        ...FOREIGN_ZOD,
+        _zod: { ...foreignInternals, def: { type: "tuple", items: [undefined] } },
+      };
+      expect(sanitizeIssue({ message: "private", path: [123456] }, schema)).toEqual({ path: "*" });
+    });
+
+    it("retains genuine Zod unknown fields", () => {
+      const schema = z4.object({ name: z4.unknown() });
+      expect(sanitizeIssue({ message: "private", path: ["name"] }, schema)).toEqual({
+        path: "name",
       });
     });
 
