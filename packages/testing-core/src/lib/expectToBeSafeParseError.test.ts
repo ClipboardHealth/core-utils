@@ -1,48 +1,47 @@
-import { z } from "zod";
+import { z as v3 } from "zod/v3";
+import { z } from "zod/v4";
+import * as mini from "zod/v4-mini";
 
 import { expectToBeSafeParseError } from "./expectToBeSafeParseError";
 
 describe(expectToBeSafeParseError, () => {
-  interface TestCase {
-    input: z.SafeParseReturnType<unknown, unknown>;
-    name: string;
-  }
+  it("preserves the v3 error and accepts explicit input and output types", () => {
+    const result = v3.string().transform(Number).safeParse(123);
 
-  const schema = z.string();
+    expectToBeSafeParseError<string, number>(result);
 
-  it.each<TestCase>([
-    {
-      name: "passes for SafeParseError",
-      input: schema.safeParse(123),
-    },
-  ])("$name", ({ input }) => {
-    expect(() => {
-      expectToBeSafeParseError(input);
-    }).not.toThrow();
+    expectTypeOf(result.error).toEqualTypeOf<v3.ZodError<string>>();
+    expect(result.error.errors[0]?.code).toBe("invalid_type");
   });
 
-  it.each<TestCase>([
-    {
-      name: "throws for SafeParseSuccess",
-      input: schema.safeParse("valid string"),
-    },
-    {
-      name: "throws for undefined",
-      input: undefined as unknown as z.SafeParseReturnType<unknown, unknown>,
-    },
-  ])("$name", ({ input }) => {
-    expect(() => {
-      expectToBeSafeParseError(input);
-    }).toThrow(/Expected/);
+  it("preserves the classic v4 error", () => {
+    const result = z.string().transform(Number).safeParse(123);
+
+    expectToBeSafeParseError(result);
+
+    expectTypeOf(result.error).toEqualTypeOf<z.ZodError<number>>();
+    expect(result.error.flatten().formErrors).toHaveLength(1);
   });
 
-  it("narrows type", () => {
-    const actual = schema.safeParse(123);
+  it("preserves the Mini core error", () => {
+    const result = mini.safeParse(mini.string(), 123);
 
-    expectToBeSafeParseError(actual);
+    expectToBeSafeParseError(result);
 
-    // Narrowed to SafeParseError
-    expect(actual.success).toBe(false);
-    expect(actual.error).toBeDefined();
+    expectTypeOf(result.error).toEqualTypeOf<mini.core.$ZodError<string>>();
+    expect(result.error.issues[0]?.code).toBe("invalid_type");
+  });
+
+  it.each([v3.string(), z.string(), mini.string()])("rejects successful parses", (schema) => {
+    expect(() => {
+      expectToBeSafeParseError(schema.safeParse("valid"));
+    }).toThrow("Expected SafeParseError, got SafeParseSuccess");
+  });
+
+  it("rejects missing results", () => {
+    expect(() => {
+      // @ts-expect-error Untyped callers can pass a missing result.
+      expectToBeSafeParseError(undefined);
+    }).toThrow("Expected value to be defined");
   });
 });

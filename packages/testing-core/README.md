@@ -21,7 +21,10 @@ npm install @clipboard-health/testing-core
 ### Contract fixtures
 
 Parse API response fixtures through their producer-owned Zod contract so drift fails when the
-fixture is constructed. Use `buildContractFixture` for one-off fixtures:
+fixture is constructed. Both helpers accept Zod v3, v4 classic, and v4 Mini schemas. Supply
+schema inputs for defaults and overrides. The helpers return the parsed output synchronously.
+
+Use `buildContractFixture` for one-off fixtures:
 
 ```ts
 import { FeatureResponseSchema } from "@clipboard-health/contract-feature";
@@ -192,7 +195,7 @@ strictEqual(result.right, 25);
 import { strictEqual } from "node:assert/strict";
 
 import { expectToBeDefined, expectToBeSafeParseError } from "@clipboard-health/testing-core";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const schema = z.object({ name: z.string() });
 
@@ -215,7 +218,7 @@ strictEqual(firstIssue.message, "Expected string, received number");
 import { strictEqual } from "node:assert/strict";
 
 import { expectToBeSafeParseSuccess } from "@clipboard-health/testing-core";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const schema = z.object({ name: z.string() });
 

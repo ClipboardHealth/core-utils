@@ -1,51 +1,42 @@
-import { z } from "zod";
+import { z as v3 } from "zod/v3";
+import { z } from "zod/v4";
+import * as mini from "zod/v4-mini";
 
 import { expectToBeSafeParseSuccess } from "./expectToBeSafeParseSuccess";
 
 describe(expectToBeSafeParseSuccess, () => {
-  interface TestCase {
-    input: z.SafeParseReturnType<unknown, unknown>;
-    name: string;
-  }
+  it("accepts explicit v3 input and output types", () => {
+    const result = v3.string().transform(Number).safeParse("42");
 
-  const schema = z.string();
+    expectToBeSafeParseSuccess<string, number>(result);
 
-  it.each<TestCase>([
-    {
-      name: "passes for SafeParseSuccess",
-      input: schema.safeParse("valid string"),
-    },
-  ])("$name", ({ input }) => {
-    expect(() => {
-      expectToBeSafeParseSuccess(input);
-    }).not.toThrow();
+    expectTypeOf(result.data).toBeNumber();
+    expect(result.data).toBe(42);
   });
 
-  it.each<TestCase>([
-    {
-      name: "throws for SafeParseError",
-      input: schema.safeParse(123),
-    },
-    {
-      name: "throws for undefined",
-      input: undefined as unknown as z.SafeParseReturnType<unknown, unknown>,
-    },
-  ])("$name", ({ input }) => {
-    expect(() => {
-      expectToBeSafeParseSuccess(input);
-    }).toThrow(/Expected/);
+  it.each([
+    { name: "v3", schema: v3.string().transform(Number) },
+    { name: "v4", schema: z.string().transform(Number) },
+    { name: "Mini", schema: mini.pipe(mini.string(), mini.transform(Number)) },
+  ])("narrows $name results to the transformed output", ({ schema }) => {
+    const result = schema.safeParse("42");
+
+    expectToBeSafeParseSuccess(result);
+
+    expectTypeOf(result.data).toBeNumber();
+    expect(result.data).toBe(42);
   });
 
-  it("narrows type", () => {
-    const input = "valid string";
+  it.each([v3.string(), z.string(), mini.string()])("rejects failed parses", (schema) => {
+    expect(() => {
+      expectToBeSafeParseSuccess(schema.safeParse(123));
+    }).toThrow("Expected SafeParseSuccess, got SafeParseError");
+  });
 
-    const actual = schema.safeParse(input);
-
-    expectToBeSafeParseSuccess(actual);
-
-    // Narrowed to SafeParseSuccess
-    expect(actual.success).toBe(true);
-    expect(actual.data).toBe(input);
-    expectTypeOf(actual.data).toBeString();
+  it("rejects missing results", () => {
+    expect(() => {
+      // @ts-expect-error Untyped callers can pass a missing result.
+      expectToBeSafeParseSuccess(undefined);
+    }).toThrow("Expected value to be defined");
   });
 });
