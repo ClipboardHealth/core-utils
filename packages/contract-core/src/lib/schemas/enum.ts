@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 
 type EnumValues = readonly [string, ...string[]];
 type NarrowEnum<V extends EnumValues> = string extends V[number] ? never : V;

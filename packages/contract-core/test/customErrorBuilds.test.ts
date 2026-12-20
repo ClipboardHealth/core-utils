@@ -14,7 +14,7 @@ describe("published custom error protocol", () => {
     mkdirSync(consumerDirectory, { recursive: true });
     writeFileSync(
       path.join(consumerDirectory, "contract.ts"),
-      `import { z } from "zod";
+      `import { z } from "zod/v3";
 import { apiErrors, customError } from ${JSON.stringify(path.relative(consumerDirectory, packageEntry))};
 
 export const errors = {
@@ -57,7 +57,7 @@ export function legacyTextError() {
     const script = `
       import assert from "node:assert/strict";
       import { createRequire } from "node:module";
-      import { z } from "zod";
+      import { z } from "zod/v3";
 
       const require = createRequire(import.meta.url);
       const commonjs = require("./dist/packages/contract-core/src/index.js");

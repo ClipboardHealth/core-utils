@@ -6,6 +6,7 @@ Shared Zod schemas for Clipboard's contracts.
 
 - [Install](#install)
 - [Usage](#usage)
+  - [Choosing a Zod version](#choosing-a-zod-version)
   - [Zod schemas](#zod-schemas)
   - [Typed JSON:API error extensions](#typed-jsonapi-error-extensions)
   - [Custom error documents](#custom-error-documents)
@@ -18,6 +19,24 @@ npm install @clipboard-health/contract-core
 ```
 
 ## Usage
+
+### Choosing a Zod version
+
+Install Zod `^3.25.76` to use either entry point. The package root and individual schema paths
+use `zod/v3`. For classic Zod 4 contracts, import the same helpers from the explicit `/v4` path.
+Compose schemas from the same Zod version within each object.
+
+```ts
+import { dateTimeSchema, objectId } from "@clipboard-health/contract-core/v4";
+import { z } from "zod/v4";
+
+const shift = z.object({ id: objectId, startsAt: dateTimeSchema() });
+```
+
+On `/v4`, `money` requires a safe integer and `commaSeparatedArray` parses each item once.
+For OpenAPI converters, `schema._zod.def[Symbol.for("@clipboard-health/contract-core/wire/v1")]`
+identifies `dateTimeSchema()` as `"date-time"` and `commaSeparatedArray(...)` as
+`"comma-separated-array"`. The markers survive refinements and descriptions.
 
 ### Typed JSON:API error extensions
 

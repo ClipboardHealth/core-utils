@@ -28,6 +28,12 @@
         "require": "./src/index.js",
         "default": "./src/index.js"
       },
+      "./v4": {
+        "types": "./src/v4/index.d.ts",
+        "import": "./esm/src/v4/index.js",
+        "require": "./src/v4/index.js",
+        "default": "./src/v4/index.js"
+      },
       "./*": {
         "types": "./src/lib/schemas/*.d.ts",
         "import": "./esm/src/lib/schemas/*.js",
@@ -46,6 +52,6 @@
     "zod": "3.25.76"
   },
   "peerDependencies": {
-    "zod": "^3"
+    "zod": "^3.25.76"
   }
 }

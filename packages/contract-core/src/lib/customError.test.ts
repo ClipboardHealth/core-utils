@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { expectTypeOf } from "vitest";
-import { z } from "zod";
+import { z } from "zod/v3";
 import { z as zodV4 } from "zod/v4";
 import * as zodMini from "zod/v4-mini";
 

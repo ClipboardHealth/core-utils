@@ -3,7 +3,7 @@ import {
   expectToBeSafeParseSuccess,
 } from "@clipboard-health/testing-core";
 import { expectTypeOf } from "vitest";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import { type ApiError, apiError, apiErrors, apiErrorSource, apiErrorsWith } from "./apiError";
 
