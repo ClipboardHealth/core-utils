@@ -1,4 +1,9 @@
-import type { z } from "zod";
+import type { ZodType, ZodTypeDef } from "zod/v3";
+import type { $ZodType, output } from "zod/v4/core";
+
+export type ConfigSchema<T> = ZodType<T, ZodTypeDef, unknown> | $ZodType<T>;
+
+type ConfigOutput<T> = T extends $ZodType ? output<T> : T extends ZodType ? T["_output"] : T;
 
 /**
  * Represents a single configuration value with metadata.
@@ -20,27 +25,37 @@ export interface ConfigValue<SchemaT, EnvironmentT extends readonly string[]> {
 /**
  * Maps configuration schema to configuration values with metadata.
  */
-export type ConfigValueMap<SchemaT, EnvironmentT extends readonly string[]> = {
-  [K in keyof SchemaT]: ConfigValueForType<SchemaT[K], EnvironmentT>;
+export type ConfigValueMap<SchemaT, EnvironmentT extends readonly string[]> = ConfigOutputMap<
+  ConfigOutput<SchemaT>,
+  EnvironmentT
+>;
+
+type ConfigOutputMap<T, EnvironmentT extends readonly string[]> = {
+  [K in keyof T]: ConfigValueForType<T[K], EnvironmentT>;
 };
 
-export type ConfigValueForType<T, EnvironmentT extends readonly string[]> = T extends unknown[]
+export type ConfigValueForType<T, EnvironmentT extends readonly string[]> = ConfigValueForOutput<
+  ConfigOutput<T>,
+  EnvironmentT
+>;
+
+type ConfigValueForOutput<T, EnvironmentT extends readonly string[]> = [T] extends [
+  string | unknown[] | readonly [string, ...string[]],
+]
   ? ConfigValue<T, EnvironmentT>
   : T extends Date
     ? ConfigValue<Date, EnvironmentT>
     : T extends bigint
       ? ConfigValue<bigint, EnvironmentT>
-      : T extends z.EnumValues
-        ? ConfigValue<T, EnvironmentT>
-        : T extends Record<string, unknown>
-          ? ConfigValueMap<T, EnvironmentT>
-          : ConfigValue<T, EnvironmentT>;
+      : T extends Record<string, unknown>
+        ? ConfigValueMap<T, EnvironmentT>
+        : ConfigValue<T, EnvironmentT>;
 
 /**
  * Parameters for creating a configuration instance.
  */
 export interface ConfigParams<
-  SchemaT extends Record<string, unknown>,
+  SchemaT extends Record<string, unknown> | ConfigSchema<Record<string, unknown>>,
   EnvironmentT extends readonly string[],
 > {
   /**
@@ -60,5 +75,5 @@ export interface ConfigParams<
   /**
    * Zod schema defining the configuration shape and validation rules.
    */
-  schema: z.ZodType<SchemaT>;
+  schema: ConfigSchema<ConfigOutput<SchemaT>>;
 }
