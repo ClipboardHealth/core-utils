@@ -1,24 +1,9 @@
 import { nonEmptyString } from "@clipboard-health/contract-core";
-import { z } from "zod";
+import { z } from "zod/v3";
 
-export const PAGINATION = {
-  size: {
-    default: 20,
-    maximum: 200,
-  },
-} as const;
+import { PAGINATION, toNumber } from "../internal/pagination";
 
-/**
- * Like `z.coerce.number()`, but a value `Number()` can't convert, such as the prototype-less object
- * oRPC parses `?page[size][x]=1` into, becomes `NaN` so validation fails instead of throwing.
- */
-function toNumber(value: unknown) {
-  try {
-    return Number(value);
-  } catch {
-    return Number.NaN;
-  }
-}
+export { PAGINATION };
 
 /**
  * Creates a Zod schema for JSON:API cursor pagination.
@@ -36,7 +21,7 @@ function toNumber(value: unknown) {
  *   includeQuery,
  *   sortQuery,
  * } from "@clipboard-health/json-api-nestjs";
- * import { z } from "zod";
+ * import { z } from "zod/v3";
  *
  * import type {
  *   ArticleAttributeFields,

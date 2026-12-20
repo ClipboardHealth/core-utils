@@ -3,7 +3,7 @@ import {
   expectToBeSafeParseSuccess,
 } from "@clipboard-health/testing-core";
 import type { Arrayable } from "type-fest";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import { fieldsQuery } from "./fieldsQuery";
 

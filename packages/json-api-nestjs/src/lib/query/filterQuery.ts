@@ -1,12 +1,11 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import { queryFilterPreprocessor } from "../internal/queryFilterPreprocessor";
+import type { Filter, FilterTuple } from "../internal/queryTypes";
 import { splitString, wrapString } from "../internal/splitString";
 import type { Field } from "../types";
 
-export type Filter = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "search";
-
-export type FilterTuple = readonly [Filter, ...Filter[]];
+export type { Filter, FilterTuple } from "../internal/queryTypes";
 
 export interface FilterValue {
   filters: FilterTuple;
@@ -48,7 +47,7 @@ export type FilterSchema<MapT extends InternalFilterMap> = {
  *   includeQuery,
  *   sortQuery,
  * } from "@clipboard-health/json-api-nestjs";
- * import { z } from "zod";
+ * import { z } from "zod/v3";
  *
  * import type {
  *   ArticleAttributeFields,

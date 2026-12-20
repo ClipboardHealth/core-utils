@@ -22,6 +22,8 @@ npm install @clipboard-health/json-api-nestjs
 
 ### Query helpers
 
+Use the package root with `zod/v3`. For classic Zod 4 schemas, import the same query helpers from `@clipboard-health/json-api-nestjs/v4` and use `@clipboard-health/contract-core/v4` and `zod/v4` alongside them. Both entry points support CommonJS and ESM with `zod@^3.25.76`.
+
 Create Zod schemas for your API's queries:
 
 <embedex source="packages/example-nestjs/examples/query.ts">
@@ -36,7 +38,7 @@ import {
   includeQuery,
   sortQuery,
 } from "@clipboard-health/json-api-nestjs";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import type {
   ArticleAttributeFields,
@@ -120,7 +122,7 @@ declare the procedure with `inputStructure: "detailed"` and put the helpers' sch
 
 ```ts
 import { oc } from "@orpc/contract";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const query = z
   .object({

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import { splitString } from "../internal/splitString";
 import type { Field } from "../types";
@@ -18,7 +18,7 @@ import type { Field } from "../types";
  *   includeQuery,
  *   sortQuery,
  * } from "@clipboard-health/json-api-nestjs";
- * import { z } from "zod";
+ * import { z } from "zod/v3";
  *
  * import type {
  *   ArticleAttributeFields,

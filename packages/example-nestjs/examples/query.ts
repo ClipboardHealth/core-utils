@@ -8,7 +8,7 @@ import {
   includeQuery,
   sortQuery,
 } from "@clipboard-health/json-api-nestjs";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import type {
   ArticleAttributeFields,

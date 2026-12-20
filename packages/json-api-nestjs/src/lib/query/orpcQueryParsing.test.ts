@@ -2,7 +2,7 @@ import { booleanString } from "@clipboard-health/contract-core";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { os } from "@orpc/server";
 import qs from "qs";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import { cursorPaginationQuery } from "./cursorPaginationQuery";
 import { fieldsQuery } from "./fieldsQuery";

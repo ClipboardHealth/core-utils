@@ -1,10 +1,8 @@
-import type { GreaterThan, Subtract } from "type-fest";
-import { z } from "zod";
+import { z } from "zod/v3";
 
+import type { DocumentRelationshipPaths } from "../internal/queryTypes";
 import { splitString } from "../internal/splitString";
-import type { JsonApiDocument, Relationship, Relationships } from "../types";
-
-type ArrayableValue<T> = T extends Array<infer ValueT> ? ValueT : T;
+import type { JsonApiDocument } from "../types";
 
 /**
  * Recursively traverse the JSON:API document to build a list of all possible relationship paths up
@@ -21,32 +19,7 @@ export type RelationshipPaths<
   DocumentT extends JsonApiDocument,
   Depth extends number = 5,
   Prefix extends string = "",
-> =
-  GreaterThan<Depth, 0> extends true
-    ? ArrayableValue<DocumentT["data"]> extends { relationships?: infer Relation }
-      ? Relation extends Relationships
-        ? {
-            [K in keyof Relation]: K extends string
-              ? NonNullable<Relation[K]> extends Relationship
-                ? ArrayableValue<NonNullable<Relation[K]>["data"]> extends {
-                    type?: infer RelationT;
-                  }
-                  ? RelationT extends keyof MapT
-                    ? | `${Prefix}${K}`
-                      | RelationshipPaths<
-                          MapT,
-                          z.infer<MapT[RelationT]>,
-                          Subtract<Depth, 1>,
-                          `${Prefix}${K}.`
-                        >
-                    : never
-                  : never
-                : never
-              : never;
-          }[keyof Relation]
-        : never
-      : never
-    : never;
+> = DocumentRelationshipPaths<{ [K in keyof MapT]: z.infer<MapT[K]> }, DocumentT, Depth, Prefix>;
 
 /**
  * Creates a Zod schema for JSON:API include parameters.
@@ -64,7 +37,7 @@ export type RelationshipPaths<
  *   includeQuery,
  *   sortQuery,
  * } from "@clipboard-health/json-api-nestjs";
- * import { z } from "zod";
+ * import { z } from "zod/v3";
  *
  * import type {
  *   ArticleAttributeFields,

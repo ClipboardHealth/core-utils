@@ -2,6 +2,7 @@ import { joinPathFragments, workspaceRoot } from "@nx/devkit";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { preProcessFile } from "typescript";
 
 /**
  * Emits an ESM build of a package to `dist/<projectRoot>/esm` alongside the
@@ -54,11 +55,17 @@ function compile({ esmTsconfigPath }: { esmTsconfigPath: string }): void {
 function rewriteRelativeSpecifiers({ directory }: { directory: string }): void {
   for (const filePath of listJavaScriptFiles({ directory })) {
     const content = readFileSync(filePath, "utf8");
-    const rewritten = content.replaceAll(
-      /(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.\.?\/[^"']+)\2/g,
-      (match, prefix: string, quote: string, specifier: string) =>
-        `${prefix}${quote}${resolveSpecifier({ filePath, specifier })}${quote}`,
-    );
+    // Scan real module references only. Examples in comments can contain relative imports.
+    const { importedFiles } = preProcessFile(content, true, true);
+    // Work backwards so each position still refers to the original source.
+    const rewritten = importedFiles.reduceRight((source, { fileName: specifier, pos, end }) => {
+      if (!specifier.startsWith("./") && !specifier.startsWith("../")) {
+        return source;
+      }
+
+      const resolved = resolveSpecifier({ filePath, specifier });
+      return source.slice(0, pos + 1) + resolved + source.slice(end + 1);
+    }, content);
 
     if (rewritten !== content) {
       writeFileSync(filePath, rewritten);

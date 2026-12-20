@@ -31,6 +31,7 @@ export default {
         "@clipboard-health/config",
         "@clipboard-health/contract-client",
         "@clipboard-health/contract-core",
+        "@clipboard-health/json-api-nestjs",
         "@clipboard-health/testing-core",
       ],
       label: "Libraries using Zod subpaths require the ^3.25.76 peer floor.",

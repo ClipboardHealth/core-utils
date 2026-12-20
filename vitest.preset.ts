@@ -87,6 +87,10 @@ export function definePackageVitestConfig(
           WORKSPACE_ROOT,
           "packages/contract-core/src/v4/index.ts",
         ),
+        "@clipboard-health/json-api-nestjs/v4": path.join(
+          WORKSPACE_ROOT,
+          "packages/json-api-nestjs/src/v4/index.ts",
+        ),
       },
     },
     root: packageRoot,
