@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import { z } from "zod/v3";
+import { z as z4 } from "zod/v4";
+import * as z4Mini from "zod/v4-mini";
 
 import { sanitizeIssue } from "./sanitizeIssue";
 
 const OBJECT = z.object({ name: z.string() });
-/** What a Zod v3 schema from another module instance (ESM vs CommonJS) carries. */
+/** What a Zod schema from another module instance (ESM vs CommonJS) carries. */
 const FOREIGN_ZOD = { "~standard": { vendor: "zod" } };
 
 describe(sanitizeIssue, () => {
@@ -32,6 +34,14 @@ describe(sanitizeIssue, () => {
   });
 
   it.each([
+    {
+      schema: z.lazy(() => {
+        throw new Error("private");
+      }),
+      path: ["name"],
+      expected: "*",
+    },
+    { schema: z.record(OBJECT), path: [Symbol("private"), "name"], expected: "*.name" },
     { schema: z.record(z.number()), path: ["patient@example.com"], expected: "*" },
     { schema: z.record(OBJECT), path: ["patient@example.com", "name"], expected: "*.name" },
     {
@@ -193,6 +203,177 @@ describe(sanitizeIssue, () => {
     expect(sanitizeIssue(stringCode, undefined)).toEqual({
       path: "",
       code: "custom",
+    });
+  });
+
+  describe("zod/v4 classic and mini", () => {
+    const OBJECT_V4 = z4.object({ name: z4.string() });
+    const OBJECT_MINI = z4Mini.object({ name: z4Mini.string() });
+
+    it.each([
+      OBJECT_V4.optional(),
+      OBJECT_V4.nullable(),
+      OBJECT_V4.nonoptional(),
+      OBJECT_V4.default({ name: "default" }),
+      OBJECT_V4.prefault({ name: "prefault" }),
+      OBJECT_V4.transform((value) => value),
+      OBJECT_V4.refine(() => true),
+      z4.preprocess((value) => value, OBJECT_V4),
+      OBJECT_V4.pipe(OBJECT_V4),
+      z4.lazy(() => OBJECT_V4),
+      OBJECT_V4.brand<"profile">(),
+      OBJECT_V4.catch({ name: "fallback" }),
+      OBJECT_V4.readonly(),
+      z4.promise(OBJECT_V4),
+      z4.union([z4.object({ other: z4.number() }), OBJECT_V4]),
+      z4.discriminatedUnion("type", [
+        OBJECT_V4.extend({ type: z4.literal("profile") }),
+        z4.object({ type: z4.literal("other") }),
+      ]),
+      z4.intersection(z4.object({ other: z4.number() }), OBJECT_V4),
+      z4Mini.lazy(() => OBJECT_MINI),
+      z4Mini.pipe(OBJECT_MINI, OBJECT_MINI),
+      z4Mini.intersection(OBJECT_MINI, z4Mini.object({ other: z4Mini.number() })),
+      z4Mini.optional(OBJECT_MINI),
+      z4Mini.nullable(OBJECT_MINI),
+      z4Mini.readonly(OBJECT_MINI),
+      z4Mini.union([z4Mini.object({ other: z4Mini.number() }), OBJECT_MINI]),
+    ])("retains known object keys through v4 wrapper %#", (schema) => {
+      expect(sanitizeIssue({ message: "private", path: ["name"] }, schema)).toEqual({
+        path: "name",
+      });
+    });
+
+    it.each([
+      { schema: z4Mini.array(OBJECT_MINI), path: [{ key: 0 }, "name"], expected: "0.name" },
+      { schema: z4Mini.tuple([OBJECT_MINI]), path: [0, "name"], expected: "0.name" },
+      {
+        schema: z4Mini.record(z4Mini.string(), OBJECT_MINI),
+        path: ["private", "name"],
+        expected: "*.name",
+      },
+      {
+        schema: z4Mini.catchall(z4Mini.object({}), OBJECT_MINI),
+        path: ["private", "name"],
+        expected: "*.name",
+      },
+      {
+        schema: z4.record(z4.symbol(), OBJECT_V4),
+        path: [{ key: Symbol("private") }, "name"],
+        expected: "*.name",
+      },
+      { schema: OBJECT_V4, path: [Symbol("name")], expected: "*" },
+      { schema: z4.record(z4.string(), z4.number()), path: ["patient@example.com"], expected: "*" },
+      {
+        schema: z4.record(z4.string(), OBJECT_V4),
+        path: ["patient@example.com", "name"],
+        expected: "*.name",
+      },
+      {
+        schema: z4.object({}).catchall(OBJECT_V4),
+        path: ["patient@example.com", "name"],
+        expected: "*.name",
+      },
+      { schema: z4.looseObject({}), path: ["patient@example.com", "name"], expected: "*.*" },
+      { schema: OBJECT_V4, path: ["unknown", "name"], expected: "*.*" },
+      { schema: z4.array(OBJECT_V4), path: [0, "name"], expected: "0.name" },
+      { schema: z4.tuple([OBJECT_V4]), path: [0, "name"], expected: "0.name" },
+      { schema: z4.tuple([OBJECT_V4], OBJECT_V4), path: [1, "name"], expected: "1.name" },
+      { schema: z4.map(OBJECT_V4, z4.string()), path: [0, "key", "name"], expected: "*.*.name" },
+      { schema: z4.map(z4.string(), OBJECT_V4), path: [0, "value", "name"], expected: "*.*.name" },
+      { schema: z4.map(z4.number(), OBJECT_V4), path: [123456, "name"], expected: "*.name" },
+      { schema: z4.set(OBJECT_V4), path: [0, "name"], expected: "*.name" },
+      {
+        schema: z4.lazy(() => {
+          throw new Error("boom");
+        }),
+        path: ["name"],
+        expected: "*",
+      },
+    ])("sanitizes v4 $expected", ({ schema, path, expected }) => {
+      expect(sanitizeIssue({ message: "private", path }, schema)).toEqual({ path: expected });
+    });
+
+    it.each([
+      {
+        schema: z4.map(z4.string(), OBJECT_V4),
+        input: new Map([["private", { name: 1 }]]),
+        expected: "*.name",
+      },
+      { schema: z4Mini.set(OBJECT_MINI), input: new Set([{ name: 1 }]), expected: "name" },
+    ])(
+      "preserves the field in a parsed v4 collection issue at $expected",
+      ({ schema, input, expected }) => {
+        const result = schema.safeParse(input);
+        if (result.success) {
+          throw new Error("Expected invalid collection element");
+        }
+        expect(result.error.issues.map((issue) => sanitizeIssue(issue, schema))).toEqual([
+          { path: expected, code: "invalid_type" },
+        ]);
+      },
+    );
+
+    it("recognizes foreign v4 definitions only from the Zod vendor", () => {
+      const _zod = { def: { type: "object", shape: { name: z4.string() } } };
+      const issue = { message: "private", path: ["name"] };
+      expect(sanitizeIssue(issue, { ...FOREIGN_ZOD, _zod })).toEqual({ path: "name" });
+      expect(sanitizeIssue(issue, { "~standard": { vendor: "other" }, _zod })).toEqual({
+        path: "*",
+      });
+    });
+
+    it.each([
+      { type: "object", shape: [] },
+      {
+        type: "object",
+        get shape(): never {
+          throw new Error("private");
+        },
+      },
+      { type: "lazy", getter: undefined },
+      { type: "union", options: undefined },
+      { type: "unknown" },
+    ])("masks malformed v4 $type definitions", (def) => {
+      const schema = { ...FOREIGN_ZOD, _zod: { def } };
+      expect(sanitizeIssue({ message: "private", path: ["name", "private"] }, schema)).toEqual({
+        path: "*.*",
+      });
+    });
+
+    it("redacts a declared symbol without exposing its description", () => {
+      const field = Symbol("private");
+      const schema = z4.object({ [field]: OBJECT_V4 });
+      expect(sanitizeIssue({ message: "private", path: [field, "name"] }, schema)).toEqual({
+        path: "*.name",
+      });
+    });
+
+    it("stops on a same-segment v4 cycle and visits the other option", () => {
+      const schema: z4.ZodType = z4.lazy(() => z4.union([schema, OBJECT_V4]));
+      expect(sanitizeIssue({ message: "private", path: ["name"] }, schema)).toEqual({
+        path: "name",
+      });
+    });
+
+    it("shares the work budget across v4 path segments", () => {
+      const node: z4.ZodType = z4.lazy(() => z4.object({ next: node }));
+      const path = Array.from({ length: 400 }, () => "next");
+      const result = sanitizeIssue({ message: "private", path }, node);
+      expect(result.path.split(".").slice(340, 344)).toEqual(["next", "*", "*", "*"]);
+    });
+
+    it("terminates recursive v4 unions and retains reachable keys", () => {
+      const node: z4.ZodType = z4.lazy(() =>
+        z4.discriminatedUnion("type", [
+          z4.object({ type: z4.literal("worker"), next: node.optional(), name: z4.string() }),
+          z4.object({ type: z4.literal("workplace"), next: node.optional(), name: z4.string() }),
+        ]),
+      );
+      const path = [...Array.from({ length: 40 }, () => "next"), "name", "private"];
+      expect(sanitizeIssue({ message: "private", path }, node)).toEqual({
+        path: `${"next.".repeat(40)}name.*`,
+      });
     });
   });
 });

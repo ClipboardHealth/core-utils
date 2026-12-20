@@ -28,7 +28,7 @@ Use a service's shared contract to construct a client. The options are required 
 import { createContractClient } from "@clipboard-health/contract-client";
 import { isFailure, matchServiceResult } from "@clipboard-health/util-ts";
 import { oc } from "@orpc/contract";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const workerProfilesContract = {
   getWorkerProfiles: oc
@@ -122,7 +122,9 @@ Request validation failures and 2xx/3xx response-validation failures retain thei
 
 Each log message and metric is exported with the corresponding `ORPC_CLIENT_*_LOG_MESSAGE` and `ORPC_CLIENT_*_METRIC` names, including `ORPC_CLIENT_ERROR_RESPONSE_VALIDATION_FAILURE_*` and `ORPC_CLIENT_UNDECLARED_ERROR_STATUS_*`.
 
-Metric tags and log metadata contain the dotted `procedure` within the supplied contract, and the route's `method` and `path` template when defined. Undefined route tags are omitted. Declared error-validation and undeclared-status telemetry also include the upstream `status`: a number in log metadata and a string in metric tags. Success-validation telemetry omits status. Logs also contain `logContext: "ContractClient"`; validation logs include `issues`, each with a dotted `path` and a `code` only when it is a string. Paths retain object-schema keys and array or tuple indices that the schema verifies; dynamic keys (such as record, map, set, catchall and passthrough keys) and every other segment become `*`, so an unrecognized schema (including Zod v4 and non-Zod schemas) logs only `*` segments. Zod v3 schemas are recognized across module instances by their Standard Schema vendor (`zod`) and first-party `_def.typeName`. Verified object keys inside dynamic containers survive (for example, a set element can produce `*.name`). Sanitization shares a budget of 1024 schema expansions and steps across each issue path; when exhausted, the current segment and all remaining segments become `*`. Returned `validationIssues` use the same sanitization. Input, output, headers, resolved URLs, issue messages and received values are never logged.
+Metric tags and log metadata contain the dotted `procedure` within the supplied contract, and the route's `method` and `path` template when defined. Undefined route tags are omitted. Declared error-validation and undeclared-status telemetry also include the upstream `status`: a number in log metadata and a string in metric tags. Success-validation telemetry omits status. Logs also contain `logContext: "ContractClient"`; validation logs include `issues`, each with a dotted `path` and a `code` only when it is a string.
+
+The client recognizes Zod v3 and Zod v4 (classic and mini) across module instances. Paths retain declared object keys and array or tuple indices. Dynamic keys, symbols and unknown segments become `*`. For example, a record with an invalid `name` field in one entry produces `*.name`. Unrecognized schemas, including non-Zod schemas, produce only `*` segments. Sanitization shares a budget of 1024 schema expansions and steps across each issue path; when exhausted, the current segment and all remaining segments become `*`. Returned `validationIssues` use the same sanitization. Input, output, headers, resolved URLs, issue messages and received values are never logged.
 
 A logger that takes one object, such as NestJS's `Logger` with object messages, needs a one-line adapter:
 

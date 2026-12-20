@@ -2,7 +2,7 @@
 import { createContractClient } from "@clipboard-health/contract-client";
 import { isFailure, matchServiceResult } from "@clipboard-health/util-ts";
 import { oc } from "@orpc/contract";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const workerProfilesContract = {
   getWorkerProfiles: oc

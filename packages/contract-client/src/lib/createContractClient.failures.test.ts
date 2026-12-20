@@ -1,7 +1,8 @@
 import { isFailure, success } from "@clipboard-health/util-ts";
 import { oc } from "@orpc/contract";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { z } from "zod";
+import { z } from "zod/v3";
+import { z as z4 } from "zod/v4";
 
 import {
   type ContractClientError,
@@ -84,6 +85,31 @@ class CallerError extends Error {
 }
 
 describe("createContractClient failures", () => {
+  it("returns and logs only verified paths and codes for invalid v4 responses", async () => {
+    const { fetch, logger, metrics } = setup();
+    const output = z4.object({
+      data: z4.array(z4.record(z4.string(), z4.object({ amount: z4.number({ error: SENTINEL }) }))),
+    });
+    const client = createContractClient(oc.output(output), {
+      url: "https://example.com",
+      logger,
+      metrics,
+    });
+    fetch.mockResolvedValue(Response.json({ data: [{ [SENTINEL]: { amount: SENTINEL } }] }));
+
+    const result = await client();
+    const issues = [{ path: "data.0.*.amount", code: "invalid_type" }];
+    expect(isFailure(result) && result.error).toMatchObject({
+      _tag: "responseValidation",
+      validationIssues: issues,
+    });
+    expect(logger.error).toHaveBeenCalledWith(
+      ORPC_CLIENT_RESPONSE_VALIDATION_FAILURE_LOG_MESSAGE,
+      expect.objectContaining({ issues }),
+    );
+    expectNoResponseData([result, logger.error.mock.calls, metrics.increment.mock.calls]);
+  });
+
   it.each([200, 302])(
     "returns response validation when an output transform throws on HTTP %i",
     async (status) => {
