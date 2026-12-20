@@ -301,6 +301,25 @@ describe(sanitizeIssue, () => {
         expected: "*.name",
       },
       { schema: z4Mini.set(OBJECT_MINI), input: new Set([{ name: 1 }]), expected: "name" },
+      { schema: z4.set(z4.array(OBJECT_V4)), input: new Set([[{ name: 1 }]]), expected: "0.name" },
+      {
+        schema: z4.set(z4.tuple([OBJECT_V4])),
+        input: new Set([[{ name: 1 }]]),
+        expected: "0.name",
+      },
+      {
+        schema: z4.set(z4.map(z4.number(), OBJECT_V4)),
+        input: new Set([new Map([[123456, { name: 1 }]])]),
+        expected: "*.name",
+      },
+      {
+        schema: z4.map(
+          z4.number(),
+          z4.object({ value: z4.record(z4.string(), z4.string()), name: z4.number() }),
+        ),
+        input: new Map([[12, { value: { name: 12 }, name: 2 }]]),
+        expected: "*.value.*",
+      },
     ])(
       "preserves the field in a parsed v4 collection issue at $expected",
       ({ schema, input, expected }) => {
@@ -325,6 +344,7 @@ describe(sanitizeIssue, () => {
 
     it.each([
       { type: "object", shape: [] },
+      { type: "object", shape: { name: "invalid" } },
       {
         type: "object",
         get shape(): never {
@@ -337,6 +357,18 @@ describe(sanitizeIssue, () => {
     ])("masks malformed v4 $type definitions", (def) => {
       const schema = { ...FOREIGN_ZOD, _zod: { def } };
       expect(sanitizeIssue({ message: "private", path: ["name", "private"] }, schema)).toEqual({
+        path: "*.*",
+      });
+    });
+
+    it.each([
+      { type: "array" },
+      { type: "array", element: { ...FOREIGN_ZOD, _zod: { def: {} } } },
+      { type: "tuple", items: [undefined] },
+      { type: "tuple", items: [], rest: "invalid" },
+    ])("masks indices in a malformed v4 $type", (def) => {
+      const schema = { ...FOREIGN_ZOD, _zod: { def } };
+      expect(sanitizeIssue({ message: "private", path: [0, "name"] }, schema)).toEqual({
         path: "*.*",
       });
     });

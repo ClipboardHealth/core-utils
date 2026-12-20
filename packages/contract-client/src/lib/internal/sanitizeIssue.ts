@@ -8,12 +8,13 @@ const MAX_SCHEMA_WORK = 1024;
 const ZOD_V3_KINDS = new Set<unknown>(Object.values(z.ZodFirstPartyTypeKind));
 
 class MapEntry {
-  public constructor(public readonly schemas: { key: unknown; value: unknown }) {}
+  public constructor(public readonly schemas: { version: 3 | 4; key: unknown; value: unknown }) {}
 }
 
 interface PathStep {
   known: boolean;
   schemas: unknown[];
+  indexedFallback?: unknown[];
 }
 
 type Definition = Record<string, unknown>;
@@ -36,7 +37,7 @@ export function sanitizeIssue(issue: SchemaIssue, schema: unknown): ContractVali
     try {
       const key = typeof segment === "object" ? segment.key : segment;
       const context = { seen: new Set<unknown>(), budget, key };
-      const steps = schemas.flatMap((candidate) =>
+      const steps: PathStep[] = schemas.flatMap((candidate) =>
         expandSchemas(candidate, context).map((expanded) => {
           if (budget.remaining <= 0) {
             return { known: false, schemas: [] };
@@ -46,6 +47,11 @@ export function sanitizeIssue(issue: SchemaIssue, schema: unknown): ContractVali
         }),
       );
       schemas = [...new Set(steps.flatMap((step) => step.schemas))];
+      // Only try indexed collection paths when the direct v4 path cannot continue.
+      // A real field named "value" must not also select the map's entry value schema.
+      if (schemas.length === 0) {
+        schemas = [...new Set(steps.flatMap((step) => step.indexedFallback ?? []))];
+      }
       return typeof key !== "symbol" && budget.remaining > 0 && steps.some((step) => step.known)
         ? String(key)
         : "*";
@@ -79,11 +85,14 @@ function expandSchemas(
   }
   seen.add(schema);
   const children =
-    zod.version === 4 ? unwrapV4Schema(zod.definition, key) : unwrapV3Schema(zod.definition);
+    zod.version === 4 ? unwrapV4Schema(zod.definition) : unwrapV3Schema(zod.definition);
   if (isNil(children)) {
     return [zod];
   }
   const expanded: TraversableSchema[] = [];
+  if (zod.version === 4 && zod.definition["type"] === "set" && typeof key === "number") {
+    expanded.push(zod);
+  }
   for (const child of children) {
     if (budget.remaining <= 0) {
       break;
@@ -120,7 +129,7 @@ function unwrapV3Schema(definition: Definition): unknown[] | undefined {
   }
 }
 
-function unwrapV4Schema(definition: Definition, key: PropertyKey): unknown[] | undefined {
+function unwrapV4Schema(definition: Definition): unknown[] | undefined {
   switch (definition["type"]) {
     case "optional":
     case "nullable":
@@ -141,7 +150,7 @@ function unwrapV4Schema(definition: Definition, key: PropertyKey): unknown[] | u
       return isSchemaFactory(definition["getter"]) ? [definition["getter"]()] : [];
     case "set":
       // Zod v4 can report the element issue directly, without a set position.
-      return typeof key === "number" ? undefined : [definition["valueType"]];
+      return [definition["valueType"]];
     default:
       return undefined;
   }
@@ -149,10 +158,10 @@ function unwrapV4Schema(definition: Definition, key: PropertyKey): unknown[] | u
 
 function stepSchema(schema: TraversableSchema, key: PropertyKey): PathStep {
   if (schema instanceof MapEntry) {
-    return {
-      known: false,
-      schemas: key === "key" || key === "value" ? [schema.schemas[key]] : [],
-    };
+    const children = key === "key" || key === "value" ? [schema.schemas[key]] : [];
+    return schema.schemas.version === 3
+      ? { known: false, schemas: children }
+      : { known: false, schemas: [], indexedFallback: children };
   }
   return schema.version === 4 ? stepV4Schema(schema.definition, key) : stepV3Schema(schema, key);
 }
@@ -170,7 +179,7 @@ function stepV3Schema(schema: ZodV3Schema, key: PropertyKey): PathStep {
     case z.ZodFirstPartyTypeKind.ZodSet:
       return { known: false, schemas: [definition["valueType"]] };
     case z.ZodFirstPartyTypeKind.ZodMap:
-      return { known: false, schemas: [mapEntry(definition)] };
+      return { known: false, schemas: [mapEntry(definition, 3)] };
     default:
       return { known: false, schemas: [] };
   }
@@ -185,15 +194,16 @@ function stepV4Schema(definition: Definition, key: PropertyKey): PathStep {
     case "tuple":
       return stepTuple(definition, key);
     case "record":
-    case "set":
       return { known: false, schemas: [definition["valueType"]] };
+    case "set":
+      return { known: false, schemas: [], indexedFallback: [definition["valueType"]] };
     case "map":
       // A v4 map can prefix a value issue with the map key instead of an entry index and side.
       return {
         known: false,
         schemas:
           typeof key === "number"
-            ? [definition["valueType"], mapEntry(definition)]
+            ? [definition["valueType"], mapEntry(definition, 4)]
             : [definition["valueType"]],
       };
     default:
@@ -201,8 +211,8 @@ function stepV4Schema(definition: Definition, key: PropertyKey): PathStep {
   }
 }
 
-function mapEntry(definition: Definition): MapEntry {
-  return new MapEntry({ key: definition["keyType"], value: definition["valueType"] });
+function mapEntry(definition: Definition, version: 3 | 4): MapEntry {
+  return new MapEntry({ version, key: definition["keyType"], value: definition["valueType"] });
 }
 
 function stepObject(parameters: { shape: unknown; catchall: unknown; key: PropertyKey }): PathStep {
@@ -210,20 +220,31 @@ function stepObject(parameters: { shape: unknown; catchall: unknown; key: Proper
   if (!isRecord(shape)) {
     return { known: false, schemas: [] };
   }
-  const known = Object.hasOwn(shape, key);
-  return { known, schemas: [known ? Reflect.get(shape, key) : catchall] };
+  if (Object.hasOwn(shape, key)) {
+    return stepChild(Reflect.get(shape, key));
+  }
+  return { known: false, schemas: isDefined(catchall) ? [catchall] : [] };
+}
+
+function stepChild(child: unknown): PathStep {
+  return isDefined(readZodSchema(child))
+    ? { known: true, schemas: [child] }
+    : { known: false, schemas: [] };
 }
 
 function stepArray(element: unknown, key: PropertyKey): PathStep {
-  return typeof key === "number"
-    ? { known: true, schemas: [element] }
-    : { known: false, schemas: [] };
+  return typeof key === "number" ? stepChild(element) : { known: false, schemas: [] };
 }
 
 function stepTuple(definition: Definition, key: PropertyKey): PathStep {
-  return typeof key === "number" && Array.isArray(definition["items"])
-    ? { known: true, schemas: [definition["items"][key] ?? definition["rest"]] }
-    : { known: false, schemas: [] };
+  const items = definition["items"];
+  if (typeof key !== "number" || !isSchemaArray(items)) {
+    return { known: false, schemas: [] };
+  }
+  if (key < items.length) {
+    return stepChild(items[key]);
+  }
+  return isNil(definition["rest"]) ? { known: true, schemas: [] } : stepChild(definition["rest"]);
 }
 
 /** Structural checks also recognize schemas from a different copy of Zod. */
@@ -236,7 +257,11 @@ function readZodSchema(schema: unknown): ZodSchema | undefined {
     return undefined;
   }
   const internals = schema["_zod"];
-  if (isRecord(internals) && isRecord(internals["def"])) {
+  if (
+    isRecord(internals) &&
+    isRecord(internals["def"]) &&
+    typeof internals["def"]["type"] === "string"
+  ) {
     return { version: 4, definition: internals["def"] };
   }
   const definition = schema["_def"];
