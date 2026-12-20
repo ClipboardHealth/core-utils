@@ -2,7 +2,7 @@ import {
   expectToBeSafeParseError,
   expectToBeSafeParseSuccess,
 } from "@clipboard-health/testing-core";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import { discriminatedUnionWithFallback } from "./discriminatedUnion";
 import { ENUM_FALLBACK } from "./enum";

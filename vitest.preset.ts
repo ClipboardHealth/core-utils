@@ -81,6 +81,14 @@ export function definePackageVitestConfig(
   }
 
   return defineConfig({
+    resolve: {
+      alias: {
+        "@clipboard-health/contract-core/v4": path.join(
+          WORKSPACE_ROOT,
+          "packages/contract-core/src/v4/index.ts",
+        ),
+      },
+    },
     root: packageRoot,
     test: testConfig,
   });

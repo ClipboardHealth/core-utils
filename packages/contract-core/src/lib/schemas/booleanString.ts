@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 
 /**
  * A Zod schema for use with boolean query parameters since `z.coerce.boolean()` treats any truthy

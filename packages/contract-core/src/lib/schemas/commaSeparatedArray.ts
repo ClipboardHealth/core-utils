@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 
 /**
  * Validates comma-separated string or array inputs and normalizes them to typed arrays.

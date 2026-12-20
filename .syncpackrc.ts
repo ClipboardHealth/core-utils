@@ -27,8 +27,8 @@ export default {
     {
       dependencies: ["zod"],
       dependencyTypes: ["peer"],
-      packages: ["@clipboard-health/contract-client"],
-      label: "contract-client peers on the zod release services standardize on (^3.25.76).",
+      packages: ["@clipboard-health/contract-client", "@clipboard-health/contract-core"],
+      label: "Contract libraries share the Zod peer floor (^3.25.76).",
     },
     {
       dependencyTypes: ["peer"],
