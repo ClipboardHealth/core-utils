@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/util-ts",
-  "version": "5.20.1",
+  "version": "6.0.0",
   "description": "TypeScript utilities.",
   "keywords": [
     "typescript",
