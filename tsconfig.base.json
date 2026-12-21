@@ -37,6 +37,7 @@
       "@clipboard-health/testing-core": ["./packages/testing-core/src/index.ts"],
       "@clipboard-health/usa-states": ["./packages/usa-states/src/index.ts"],
       "@clipboard-health/util-ts": ["./packages/util-ts/src/index.ts"],
+      "@clipboard-health/util-ts/src/node": ["./packages/util-ts/src/node/index.ts"],
       "embedex": ["./packages/embedex/src/index.ts"],
       "@clipboard-health/contract-client": ["./packages/contract-client/src/index.ts"]
     },

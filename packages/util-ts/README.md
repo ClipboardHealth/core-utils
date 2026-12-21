@@ -28,6 +28,14 @@ npm install @clipboard-health/util-ts
 
 See `./src/lib` for each utility.
 
+The package root runs in Node and in browsers. Helpers that need Node built-ins live in a separate entry, so browser bundles never reach them:
+
+```ts
+import { createDeterministicHash } from "@clipboard-health/util-ts/src/node";
+```
+
+Native Node ESM doesn't resolve directory imports, so ESM callers import `@clipboard-health/util-ts/src/node/index.js` instead.
+
 ### ServiceError
 
 <embedex source="packages/util-ts/examples/serviceError.ts">
