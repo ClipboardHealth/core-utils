@@ -28,6 +28,12 @@ npm install @clipboard-health/util-ts
 
 See `./src/lib` for each utility.
 
+The package root runs in Node and in browsers. Helpers that need Node built-ins live in a separate entry, so browser bundles never reach them:
+
+```ts
+import { createDeterministicHash } from "@clipboard-health/util-ts/src/node";
+```
+
 ### ServiceError
 
 <embedex source="packages/util-ts/examples/serviceError.ts">

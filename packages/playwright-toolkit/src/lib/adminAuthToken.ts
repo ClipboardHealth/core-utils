@@ -6,7 +6,8 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as setTimeoutPromise } from "node:timers/promises";
 
-import { createDeterministicHash, isDefined, isNil, isRecord } from "@clipboard-health/util-ts";
+import { isDefined, isNil, isRecord } from "@clipboard-health/util-ts";
+import { createDeterministicHash } from "@clipboard-health/util-ts/src/node";
 
 import { runWithRetry } from "./retry";
 

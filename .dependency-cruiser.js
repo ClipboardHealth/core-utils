@@ -1,3 +1,5 @@
+const { builtinModules } = process.getBuiltinModule("node:module");
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 // dependency-cruiser runs with tsPreCompilationDeps disabled, so modules only referenced by
 // `import type`/`export type` are intentionally classified here instead of hidden by a broad glob.
@@ -66,8 +68,18 @@ module.exports = {
           // Allow package roots and published subpaths.
           String.raw`^packages/[^/]+/src/index\.ts$`,
           String.raw`^packages/(contract-core|json-api-nestjs)/src/v4/index\.ts$`,
+          String.raw`^packages/util-ts/src/node/index\.ts$`,
         ],
       },
+    },
+    {
+      name: "util-ts-root-browser-safe",
+      severity: "error",
+      comment:
+        "Browser apps bundle the util-ts root, so it must not reach Node built-ins. Export Node-only helpers from packages/util-ts/src/node/index.ts instead.",
+      from: { path: String.raw`^packages/util-ts/src/index\.ts$` },
+      // dependency-cruiser resolves `node:crypto` to `crypto`, so match bare built-in names too.
+      to: { path: `^(node:)?(${builtinModules.join("|")})$`, reachable: true },
     },
   ],
   options: {

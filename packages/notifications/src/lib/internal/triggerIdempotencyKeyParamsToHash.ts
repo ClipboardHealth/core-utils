@@ -1,4 +1,4 @@
-import { createDeterministicHash } from "@clipboard-health/util-ts";
+import { createDeterministicHash } from "@clipboard-health/util-ts/src/node";
 
 import type { TriggerIdempotencyKeyParams } from "../triggerIdempotencyKey";
 
