@@ -89,8 +89,7 @@ nestedDate;
 string;
 // ^? const string: string
 
-// @ts-expect-error unused
-const _invalidConfig = createConfig({
+createConfig({
   config: {
     string: {
       defaultValue: "my-string",
@@ -99,6 +98,22 @@ const _invalidConfig = createConfig({
         // @ts-expect-error Invalid environment
         invalid: "Invalid environment",
       },
+    },
+  },
+  environment: {
+    allowed: ["development", "production"] as const,
+    current: "development",
+  },
+  schema: z.object({
+    string: z.string(),
+  }),
+});
+
+createConfig({
+  config: {
+    string: {
+      defaultValue: "my-string",
+      description: "A string.",
     },
   },
   environment: {
