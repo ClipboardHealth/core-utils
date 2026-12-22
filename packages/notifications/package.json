@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/notifications",
-  "version": "3.19.10",
+  "version": "3.20.0",
   "description": "Send notifications through third-party providers.",
   "keywords": [],
   "bugs": "https://github.com/ClipboardHealth/core-utils/issues",
@@ -17,14 +17,14 @@
     "access": "public"
   },
   "dependencies": {
-    "@clipboard-health/background-jobs-adapter": "2.12.9",
-    "@clipboard-health/phone-number": "2.15.10",
-    "@clipboard-health/util-ts": "6.0.1",
+    "@clipboard-health/background-jobs-adapter": "2.13.0",
+    "@clipboard-health/phone-number": "2.16.0",
+    "@clipboard-health/util-ts": "6.1.0",
     "@knocklabs/node": "1.43.0",
     "tslib": "2.8.1"
   },
   "devDependencies": {
-    "@clipboard-health/testing-core": "2.15.3",
+    "@clipboard-health/testing-core": "2.16.0",
     "type-fest": "5.10.0",
     "vitest": "5.1.2"
   }

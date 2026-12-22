@@ -1,6 +1,6 @@
 {
   "name": "embedex",
-  "version": "2.13.9",
+  "version": "2.14.0",
   "description": "Embed shared text and code snippets from source files into destination files.",
   "keywords": [
     "cli",
