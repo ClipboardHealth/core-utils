@@ -72,6 +72,7 @@ jobs:
         with:
           # setup-node uses nx-set-shas to find the last successful base commit.
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/setup-node
         with:
           npm_token: ${{ secrets.NPM_TOKEN }}
