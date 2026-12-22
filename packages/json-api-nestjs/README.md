@@ -22,7 +22,7 @@ npm install @clipboard-health/json-api-nestjs
 
 ### Query helpers
 
-Use the package root with `zod/v3`. For classic Zod 4 schemas, import the same query helpers from `@clipboard-health/json-api-nestjs/v4` and use `@clipboard-health/contract-core/v4` and `zod/v4` alongside them. Both entry points support CommonJS and ESM with `zod@^3.25.76`.
+Use the package root with `zod/v3`. For classic Zod 4 schemas, import the same query helpers from `@clipboard-health/json-api-nestjs/v4` and use `@clipboard-health/contract-core/v4` and `zod/v4` alongside them. Both entry points support CommonJS and ESM with `zod@^3.25.76` or `zod@^4.6.7`.
 
 Create Zod schemas for your API's queries:
 

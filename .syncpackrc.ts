@@ -25,18 +25,6 @@ export default {
       label: "Override uses syntax unsupported by syncpack.",
     },
     {
-      dependencies: ["zod"],
-      dependencyTypes: ["peer"],
-      packages: [
-        "@clipboard-health/config",
-        "@clipboard-health/contract-client",
-        "@clipboard-health/contract-core",
-        "@clipboard-health/json-api-nestjs",
-        "@clipboard-health/testing-core",
-      ],
-      label: "Libraries using Zod subpaths require the ^3.25.76 peer floor.",
-    },
-    {
       dependencyTypes: ["peer"],
       specifierTypes: ["range", "range-complex", "range-major", "range-minor"],
       label: "Allow for flexible peer dependency versions.",

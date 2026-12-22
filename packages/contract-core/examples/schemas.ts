@@ -14,7 +14,7 @@ import {
   requiredEnumWithFallback,
   uuid,
 } from "@clipboard-health/contract-core";
-import { z, type ZodError } from "zod";
+import { z, type ZodError } from "zod/v3";
 
 function logError(error: unknown) {
   console.error((error as ZodError).issues[0]!.message);
