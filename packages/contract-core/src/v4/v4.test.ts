@@ -97,6 +97,17 @@ describe("wire formats", () => {
     expect(dateTimeSchema().parse(input)).toStrictEqual(expected);
   });
 
+  it.each(["2026-12-10T10:00Z", "2026-12-10T11:00+01:00", "2026-12-10T11:00+0100"])(
+    "accepts minute precision for %s",
+    (input) => {
+      expect(dateTimeSchema().parse(input)).toStrictEqual(new Date("2026-12-10T10:00:00Z"));
+    },
+  );
+
+  it("preserves the legacy Invalid Date result for an out-of-range offset", () => {
+    expect(dateTimeSchema().parse("2026-12-10T11:00:00+99:88").valueOf()).toBeNaN();
+  });
+
   it("transforms each item exactly once for both query strings and arrays", () => {
     const schema = commaSeparatedArray(z.string().transform((value) => value.length))
       .refine((items) => items.length > 0)

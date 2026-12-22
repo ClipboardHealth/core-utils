@@ -22,7 +22,7 @@ npm install @clipboard-health/contract-core
 
 ### Choosing a Zod version
 
-Install Zod `^3.25.76` to use either entry point. The package root and individual schema paths
+Install Zod `^3.25.76` or `^4.6.7` to use either entry point. The package root and individual schema paths
 use `zod/v3`. For classic Zod 4 contracts, import the same helpers from the explicit `/v4` path.
 Compose schemas from the same Zod version within each object.
 
@@ -47,7 +47,7 @@ document separately for top-level `meta`; metadata stays at the location its con
 
 ```ts
 import { apiError, apiErrorsWith, apiErrorSource } from "@clipboard-health/contract-core";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const stepUpErrors = apiErrorsWith(
   apiError.extend({
@@ -91,7 +91,7 @@ errors:
 
 ```ts
 import { apiErrors, customError } from "@clipboard-health/contract-core";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 const payoutSettingsError = customError({
   status: 422,
@@ -143,10 +143,9 @@ The brand is set at runtime only. Public types are the exported `CustomErrorDecl
 `CustomErrorBodySchema`, `CustomErrorResponse`, and `CustomErrorDocument` interfaces, so a
 consumer can emit declarations for an exported contract that uses `customError`.
 
-These APIs are tested with Zod 3, Zod 4, and Zod Mini body schemas, all from Zod 3.25.76. They don't
+These APIs are tested with Zod 3, Zod 4, and Zod Mini body schemas, on both supported Zod versions. They don't
 import Zod at runtime, so a bundle that imports only them from the package root includes no Zod
-code beyond the caller's own schemas. The package declares a Zod 3 peer because its other
-schemas use Zod 3; `customError` needs Zod 3.24 or later. The package root has no Node.js, Nest, Express, or oRPC runtime
+code beyond the caller's own schemas. The package root has no Node.js, Nest, Express, or oRPC runtime
 imports; `@standard-schema/spec` is imported only as a type.
 
 ### Zod schemas
@@ -240,7 +239,7 @@ import {
   requiredEnumWithFallback,
   uuid,
 } from "@clipboard-health/contract-core";
-import { z, type ZodError } from "zod";
+import { z, type ZodError } from "zod/v3";
 
 function logError(error: unknown) {
   console.error((error as ZodError).issues[0]!.message);
