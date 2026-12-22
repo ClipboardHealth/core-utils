@@ -58,6 +58,25 @@ jobs:
       - run: docker compose down --volumes
         if: always()
 
+  zod-compatibility:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    # Keep public pull request code on a GitHub-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # setup-node uses nx-set-shas to find the last successful base commit.
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-node
+        with:
+          npm_token: ${{ secrets.NPM_TOKEN }}
+      - run: bash scripts/checkZod.sh
+
   main:
     if: github.ref == 'refs/heads/main'
     permissions:
