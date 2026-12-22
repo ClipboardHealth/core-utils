@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/json-api-nestjs",
-  "version": "3.1.1",
+  "version": "3.1.2",
   "description": "TypeScript-friendly utilities for adhering to the JSON:API specification with NestJS.",
   "keywords": [
     "api",
@@ -41,11 +41,11 @@
     "access": "public"
   },
   "dependencies": {
-    "@clipboard-health/contract-core": "5.1.3",
+    "@clipboard-health/contract-core": "5.1.4",
     "tslib": "2.8.1"
   },
   "devDependencies": {
-    "@clipboard-health/testing-core": "2.15.2",
+    "@clipboard-health/testing-core": "2.15.3",
     "@orpc/openapi": "1.17.3",
     "@orpc/server": "1.17.3",
     "@types/qs": "6.15.1",
