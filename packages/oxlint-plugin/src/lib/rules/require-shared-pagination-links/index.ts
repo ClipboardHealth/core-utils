@@ -7,7 +7,8 @@
  * that names a `const` in the same file is followed to its initializer. Out of scope:
  * - a schema imported from another file;
  * - function wrappers, such as Zod Mini's `z.optional(z.object({...}))`;
- * - keys that are spread or computed, or added by `.extend(...)` on a hand-written object.
+ * - keys that are spread or computed, or added by `.extend(...)` or `.merge(...)` on a hand-written
+ *   object.
  */
 import { defineRule, type ESTree, type Variable } from "@oxlint/plugins";
 
@@ -16,11 +17,8 @@ import { findVariable } from "../../internal/findVariable";
 const PAGINATION_KEYS = new Set(["next", "nextCursor", "prev", "prevCursor"]);
 const OBJECT_FACTORIES = new Set(["looseObject", "object", "strictObject"]);
 
-function staticName(node: ESTree.Node, computed: boolean): string | undefined {
-  if (computed) {
-    return undefined;
-  }
-
+/** The name of a non-computed key, which is an identifier or a string literal. */
+function keyName(node: ESTree.Node): string | undefined {
   if (node.type === "Identifier") {
     return node.name;
   }
@@ -49,7 +47,8 @@ function hasPaginationKey(shape: ESTree.Node | undefined): boolean {
     shape.properties.some(
       (property) =>
         property.type === "Property" &&
-        PAGINATION_KEYS.has(staticName(property.key, property.computed) ?? ""),
+        !property.computed &&
+        PAGINATION_KEYS.has(keyName(property.key) ?? ""),
     )
   );
 }
@@ -90,13 +89,13 @@ const rule = defineRule({
 
       if (current.type === "Identifier") {
         const variable = findVariable(context.sourceCode, current);
-        const init = constInitializer(variable);
-        if (variable === undefined || init === undefined || followed.has(variable)) {
+        const initializer = constInitializer(variable);
+        if (variable === undefined || initializer === undefined || followed.has(variable)) {
           return false;
         }
 
         followed.add(variable);
-        return isHandWrittenLinks(init, followed);
+        return isHandWrittenLinks(initializer, followed);
       }
 
       if (current.type !== "CallExpression" || current.callee.type !== "MemberExpression") {
@@ -106,7 +105,8 @@ const rule = defineRule({
       const { callee } = current;
       if (
         callee.object.type === "Identifier" &&
-        OBJECT_FACTORIES.has(staticName(callee.property, callee.computed) ?? "")
+        !callee.computed &&
+        OBJECT_FACTORIES.has(keyName(callee.property) ?? "")
       ) {
         return hasPaginationKey(current.arguments[0]);
       }
@@ -118,7 +118,8 @@ const rule = defineRule({
       Property(node) {
         if (
           node.parent.type !== "ObjectExpression" ||
-          staticName(node.key, node.computed) !== "links" ||
+          node.computed ||
+          keyName(node.key) !== "links" ||
           !isHandWrittenLinks(node.value, new Set())
         ) {
           return;

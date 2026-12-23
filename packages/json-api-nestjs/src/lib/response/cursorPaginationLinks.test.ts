@@ -1,10 +1,10 @@
 import { expectTypeOf } from "vitest";
 
+import { cursorPaginationLinks, type CursorPaginationLinks } from "../../index";
 import {
   cursorPaginationLinks as cursorPaginationLinksV4,
   type CursorPaginationLinks as CursorPaginationLinksV4,
-} from "../../v4/response/cursorPaginationLinks";
-import { cursorPaginationLinks, type CursorPaginationLinks } from "./cursorPaginationLinks";
+} from "../../v4/index";
 
 describe("cursorPaginationLinks", () => {
   it("infers the same type from both entry points", () => {
