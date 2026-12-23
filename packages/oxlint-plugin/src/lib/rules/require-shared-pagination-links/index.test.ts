@@ -50,11 +50,19 @@ ruleTester.run("require-shared-pagination-links", rule, {
     },
     {
       name: "links object without pagination keys",
-      code: `export const response = z.object({ links: z.object({ self: z.string() }) });`,
+      code: `
+        import { z } from "zod";
+
+        export const response = z.object({ links: z.object({ self: z.string() }) });
+      `,
     },
     {
       name: "pagination keys outside a links property",
-      code: `export const response = z.object({ meta: z.object({ next: z.string() }) });`,
+      code: `
+        import { z } from "zod";
+
+        export const response = z.object({ meta: z.object({ next: z.string() }) });
+      `,
     },
     {
       name: "plain links value that isn't a schema",
@@ -62,7 +70,11 @@ ruleTester.run("require-shared-pagination-links", rule, {
     },
     {
       name: "computed links key",
-      code: `export const response = z.object({ [links]: z.object({ next: z.string() }) });`,
+      code: `
+        import { z } from "zod";
+
+        export const response = z.object({ [links]: z.object({ next: z.string() }) });
+      `,
     },
     {
       name: "constant from another file",
@@ -75,6 +87,8 @@ ruleTester.run("require-shared-pagination-links", rule, {
     {
       name: "let binding is not followed",
       code: `
+        import { z } from "zod";
+
         let links = z.object({ next: z.string() });
 
         export const response = z.object({ links });
