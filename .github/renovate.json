@@ -11,6 +11,12 @@
       "description": "Anthropic publishes the SDK's platform packages, such as @anthropic-ai/claude-agent-sdk-win32-arm64, up to two days after the SDK itself. Renovate ages only the SDK, so after 7 days npm's min-release-age still drops the newer platform package from the lockfile and `npm ci` fails. Waiting 10 days lets every platform package clear npm's 7-day cutoff too.",
       "matchPackageNames": ["@anthropic-ai/claude-agent-sdk"],
       "minimumReleaseAge": "10 days"
+    },
+    {
+      "description": "Keep runs-on/cache off v5.0.7. The setup-node action pins the v5 branch commit after v5.0.7 (labeled v5.0.7-1), the first that reads RUNS_ON_S3_CACHE_REPO_PREFIX, which keeps main's S3 cache separate from PR caches. v5.0.7 and earlier ignore it.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["runs-on/cache"],
+      "allowedVersions": "!/^v?5\\.0\\.7$/"
     }
   ]
 }

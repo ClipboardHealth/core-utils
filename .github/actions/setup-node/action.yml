@@ -9,7 +9,9 @@ description: |
   - Aligns npm version with engines.npm;
   - Caches ~/.npm (download cache) and the mise install directory, in the
     `cbh-ci-cache` S3 bucket when the caller's job can assume the CI cache role
-    (it needs `id-token: write`), otherwise in the GitHub Actions cache;
+    (it needs `id-token: write`), otherwise in the GitHub Actions cache.
+    On main, the S3 cache steps use a separate `trusted/` prefix, so main
+    never restores entries saved by PR builds;
   - Runs `npm ci` for deterministic installs.
 
 inputs:
@@ -74,11 +76,13 @@ runs:
     # mise-action's built-in cache always uses the GitHub Actions cache. The key hashes this file
     # so a mise version bump starts a new entry.
     - name: Restore mise cache
-      uses: runs-on/cache/restore@a10d0f887093e2bc9de875be9edf8ab98c94a154 # v4.3.0
+      uses: runs-on/cache/restore@3c223729b4fda74ee12f4976048dd69b420fdd26 # v5.0.7-1
       id: mise-cache
       with:
         path: ~/.local/share/mise
         key: ${{ runner.os }}-mise-${{ runner.arch }}-${{ hashFiles('.github/actions/setup-node/action.yml', 'mise.toml') }}
+      env:
+        RUNS_ON_S3_CACHE_REPO_PREFIX: ${{ github.ref == 'refs/heads/main' && format('trusted/{0}', github.repository) || '' }}
 
     - name: Install tools from mise.toml
       uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
@@ -91,10 +95,12 @@ runs:
 
     - name: Save mise cache
       if: steps.mise-cache.outputs.cache-hit != 'true'
-      uses: runs-on/cache/save@a10d0f887093e2bc9de875be9edf8ab98c94a154 # v4.3.0
+      uses: runs-on/cache/save@3c223729b4fda74ee12f4976048dd69b420fdd26 # v5.0.7-1
       with:
         path: ~/.local/share/mise
         key: ${{ steps.mise-cache.outputs.cache-primary-key }}
+      env:
+        RUNS_ON_S3_CACHE_REPO_PREFIX: ${{ github.ref == 'refs/heads/main' && format('trusted/{0}', github.repository) || '' }}
 
     - name: Validate engines field
       shell: bash
@@ -178,13 +184,15 @@ runs:
         fi
 
     - name: Restore ~/.npm cache
-      uses: runs-on/cache/restore@a10d0f887093e2bc9de875be9edf8ab98c94a154 # v4.3.0
+      uses: runs-on/cache/restore@3c223729b4fda74ee12f4976048dd69b420fdd26 # v5.0.7-1
       id: npm-cache
       with:
         path: ~/.npm
         key: ${{ runner.os }}-npm-${{ hashFiles('mise.toml') }}-${{ hashFiles('**/package-lock.json') }}
         restore-keys: |
           ${{ runner.os }}-npm-${{ hashFiles('mise.toml') }}-
+      env:
+        RUNS_ON_S3_CACHE_REPO_PREFIX: ${{ github.ref == 'refs/heads/main' && format('trusted/{0}', github.repository) || '' }}
 
     - name: Start services and install dependencies
       shell: bash
@@ -204,7 +212,9 @@ runs:
 
     - name: Save ~/.npm cache
       if: steps.npm-cache.outputs.cache-hit != 'true'
-      uses: runs-on/cache/save@a10d0f887093e2bc9de875be9edf8ab98c94a154 # v4.3.0
+      uses: runs-on/cache/save@3c223729b4fda74ee12f4976048dd69b420fdd26 # v5.0.7-1
       with:
         path: ~/.npm
         key: ${{ steps.npm-cache.outputs.cache-primary-key }}
+      env:
+        RUNS_ON_S3_CACHE_REPO_PREFIX: ${{ github.ref == 'refs/heads/main' && format('trusted/{0}', github.repository) || '' }}
