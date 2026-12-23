@@ -52,6 +52,10 @@
       "rules": { "clipboard/require-run-validators-with-upsert": "error" }
     },
     {
+      "files": ["contract-package/hand-written-links.ts"],
+      "rules": { "clipboard/require-shared-pagination-links": "error" }
+    },
+    {
       "files": ["contract-package/undeclared-error.controller.ts"],
       "rules": { "clipboard/require-to-declared-error": "error" }
     },

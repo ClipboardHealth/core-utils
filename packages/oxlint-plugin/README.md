@@ -26,6 +26,7 @@ ESLint.
 - `require-contract-response-parse`
 - `require-http-module-factory`
 - `require-run-validators-with-upsert`
+- `require-shared-pagination-links`
 - `require-to-declared-error`
 - `require-zod-import-in-contracts` is deprecated. A declaration check in CI will replace it
   ([ATD-682](https://linear.app/clipboardhealth/issue/ATD-682)).
@@ -178,6 +179,20 @@ the forms it skips. Enable it on controllers:
 {
   files: ["**/*.controller.ts"],
   rules: { "@clipboard-health/require-to-declared-error": "error" },
+},
+```
+
+`require-shared-pagination-links` is opt-in. It reports a `links` property set to a hand-written
+`z.object({...})` with any of the keys `next`, `prev`, `nextCursor` or `prevCursor`, also when a
+method such as `.optional()`, `.nullish()` or `.strict()` follows. Use `cursorPaginationLinks` from
+`@clipboard-health/json-api-nestjs` instead; `cursorPaginationLinks` and
+`cursorPaginationLinks.extend(...)` pass. The rule follows a `links` value to a `const` declared in
+the same file, but not to a schema imported from another file. Enable it on contract package files:
+
+```ts
+{
+  files: ["packages/contract-*/src/**/*.ts"],
+  rules: { "@clipboard-health/require-shared-pagination-links": "error" },
 },
 ```
 

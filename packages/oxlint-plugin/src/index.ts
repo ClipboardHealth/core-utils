@@ -14,6 +14,7 @@ import requireContractFixtureConstruction from "./lib/rules/require-contract-fix
 import requireContractResponseParse from "./lib/rules/require-contract-response-parse";
 import requireHttpModuleFactory from "./lib/rules/require-http-module-factory";
 import requireRunValidatorsWithUpsert from "./lib/rules/require-run-validators-with-upsert";
+import requireSharedPaginationLinks from "./lib/rules/require-shared-pagination-links";
 import requireToDeclaredError from "./lib/rules/require-to-declared-error";
 import requireZodImportInContracts from "./lib/rules/require-zod-import-in-contracts";
 import suppressionPolicy from "./lib/rules/suppression-policy";
@@ -35,6 +36,7 @@ export const rules = {
   "require-contract-response-parse": requireContractResponseParse,
   "require-http-module-factory": requireHttpModuleFactory,
   "require-run-validators-with-upsert": requireRunValidatorsWithUpsert,
+  "require-shared-pagination-links": requireSharedPaginationLinks,
   "require-to-declared-error": requireToDeclaredError,
   "require-zod-import-in-contracts": requireZodImportInContracts,
   "suppression-policy": suppressionPolicy,

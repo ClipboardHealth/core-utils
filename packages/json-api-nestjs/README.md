@@ -7,6 +7,7 @@ TypeScript-friendly utilities for adhering to the [JSON:API](https://jsonapi.org
 - [Install](#install)
 - [Usage](#usage)
   - [Query helpers](#query-helpers)
+  - [Pagination links](#pagination-links)
   - [Express query parser](#express-query-parser)
   - [oRPC procedures](#orpc-procedures)
     - [Differences from qs](#differences-from-qs)
@@ -87,6 +88,30 @@ export const query = z
 ```
 
 </embedex>
+
+### Pagination links
+
+Describe a cursor-paginated response's `links` with `cursorPaginationLinks`, the response side of
+`cursorPaginationQuery`. It comes from both entry points, with the inferred type
+`CursorPaginationLinks`:
+
+```ts
+import { cursorPaginationLinks } from "@clipboard-health/json-api-nestjs/v4";
+import { z } from "zod/v4";
+
+export const listUsersResponse = z.object({
+  data: z.array(user),
+  links: cursorPaginationLinks,
+});
+```
+
+`next`, `prev`, `nextCursor` and `prevCursor` are optional strings, because the server omits a link
+it doesn't have. The schema isn't strict, so a client keeps parsing when the server adds a link, and
+an unknown key is stripped. Call `.optional()` on it when `links` may be absent, and `.extend(...)` to
+add or change a field, such as `cursorPaginationLinks.extend({ self: z.string() })`.
+
+The `require-shared-pagination-links` rule in `@clipboard-health/oxlint-plugin` reports a
+hand-written `links` schema.
 
 ### Express query parser
 

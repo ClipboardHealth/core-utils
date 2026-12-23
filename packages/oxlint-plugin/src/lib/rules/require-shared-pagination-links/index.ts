@@ -1,0 +1,133 @@
+/**
+ * @fileoverview Require response schemas to use `cursorPaginationLinks` for cursor pagination links.
+ *
+ * Reports a `links` property set to a hand-written `z.object({...})`, `z.strictObject({...})` or
+ * `z.looseObject({...})` with any of the keys `next`, `prev`, `nextCursor` or `prevCursor`, also
+ * when a method chain such as `.optional()`, `.nullish()` or `.strict()` follows. A `links` value
+ * that names a `const` in the same file is followed to its initializer. Out of scope:
+ * - a schema imported from another file;
+ * - function wrappers, such as Zod Mini's `z.optional(z.object({...}))`;
+ * - keys that are spread or computed, or added by `.extend(...)` on a hand-written object.
+ */
+import { defineRule, type ESTree, type Variable } from "@oxlint/plugins";
+
+import { findVariable } from "../../internal/findVariable";
+
+const PAGINATION_KEYS = new Set(["next", "nextCursor", "prev", "prevCursor"]);
+const OBJECT_FACTORIES = new Set(["looseObject", "object", "strictObject"]);
+
+function staticName(node: ESTree.Node, computed: boolean): string | undefined {
+  if (computed) {
+    return undefined;
+  }
+
+  if (node.type === "Identifier") {
+    return node.name;
+  }
+
+  return node.type === "Literal" && typeof node.value === "string" ? node.value : undefined;
+}
+
+function unwrap(node: ESTree.Node): ESTree.Node {
+  let current = node;
+
+  while (
+    current.type === "ParenthesizedExpression" ||
+    current.type === "TSAsExpression" ||
+    current.type === "TSNonNullExpression" ||
+    current.type === "TSSatisfiesExpression"
+  ) {
+    current = current.expression;
+  }
+
+  return current;
+}
+
+function hasPaginationKey(shape: ESTree.Node | undefined): boolean {
+  return (
+    shape?.type === "ObjectExpression" &&
+    shape.properties.some(
+      (property) =>
+        property.type === "Property" &&
+        PAGINATION_KEYS.has(staticName(property.key, property.computed) ?? ""),
+    )
+  );
+}
+
+/** The initializer of `const name = ...`, the only binding the rule follows. */
+function constInitializer(variable: Variable | undefined): ESTree.Node | undefined {
+  const definition = variable?.defs[0];
+  if (
+    definition?.type !== "Variable" ||
+    definition.parent?.type !== "VariableDeclaration" ||
+    definition.parent.kind !== "const" ||
+    definition.node.type !== "VariableDeclarator" ||
+    definition.node.id.type !== "Identifier"
+  ) {
+    return undefined;
+  }
+
+  return definition.node.init ?? undefined;
+}
+
+const rule = defineRule({
+  meta: {
+    type: "suggestion",
+    docs: {
+      description:
+        "Require cursor-paginated response schemas to use the shared cursorPaginationLinks schema for links",
+      url: "https://github.com/ClipboardHealth/core-utils/tree/main/packages/oxlint-plugin/src/lib/rules/require-shared-pagination-links",
+    },
+    schema: [],
+    messages: {
+      useSharedPaginationLinks:
+        "Use `cursorPaginationLinks` from @clipboard-health/json-api-nestjs (or its /v4 entry point) instead of a hand-written links schema, so every contract parses the same next, prev, nextCursor and prevCursor. Call `.extend(...)` on it to add or change a field and `.optional()` when links may be absent.",
+    },
+  },
+  create(context) {
+    function isHandWrittenLinks(node: ESTree.Node, followed: Set<Variable>): boolean {
+      const current = unwrap(node);
+
+      if (current.type === "Identifier") {
+        const variable = findVariable(context.sourceCode, current);
+        const init = constInitializer(variable);
+        if (variable === undefined || init === undefined || followed.has(variable)) {
+          return false;
+        }
+
+        followed.add(variable);
+        return isHandWrittenLinks(init, followed);
+      }
+
+      if (current.type !== "CallExpression" || current.callee.type !== "MemberExpression") {
+        return false;
+      }
+
+      const { callee } = current;
+      if (
+        callee.object.type === "Identifier" &&
+        OBJECT_FACTORIES.has(staticName(callee.property, callee.computed) ?? "")
+      ) {
+        return hasPaginationKey(current.arguments[0]);
+      }
+
+      return isHandWrittenLinks(callee.object, followed);
+    }
+
+    return {
+      Property(node) {
+        if (
+          node.parent.type !== "ObjectExpression" ||
+          staticName(node.key, node.computed) !== "links" ||
+          !isHandWrittenLinks(node.value, new Set())
+        ) {
+          return;
+        }
+
+        context.report({ node: node.value, messageId: "useSharedPaginationLinks" });
+      },
+    };
+  },
+});
+
+export default rule;
