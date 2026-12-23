@@ -2,10 +2,13 @@
  * @fileoverview Require response schemas to use `cursorPaginationLinks` for cursor pagination links.
  *
  * Reports a `links` property set to a hand-written `z.object({...})`, `z.strictObject({...})` or
- * `z.looseObject({...})` with any of the keys `next`, `prev`, `nextCursor` or `prevCursor`, also
- * when a method chain such as `.optional()`, `.nullish()` or `.strict()` follows. A `links` value
- * that names a `const` in the same file is followed to its initializer. Out of scope:
+ * `z.looseObject({...})` called on a `zod` import, with any of the keys `next`, `prev`, `nextCursor`
+ * or `prevCursor`, also when a method chain such as `.optional()`, `.nullish()` or `.strict()`
+ * follows. A `links` value that names a `const` in the same file is followed to its initializer,
+ * and so is a `const` that aliases a `zod` import. Out of scope:
  * - a schema imported from another file;
+ * - a factory called on anything but a `zod` import, such as another object builder;
+ * - a chain that ends in a call that isn't a schema method, such as `.parse(...)`, which returns data;
  * - function wrappers, such as Zod Mini's `z.optional(z.object({...}))`;
  * - keys that are spread or computed, or added by `.extend(...)` or `.merge(...)` on a hand-written
  *   object.
@@ -16,6 +19,28 @@ import { findVariable } from "../../internal/findVariable";
 
 const PAGINATION_KEYS = new Set(["next", "nextCursor", "prev", "prevCursor"]);
 const OBJECT_FACTORIES = new Set(["looseObject", "object", "strictObject"]);
+/** Methods that return a schema of the same object. Any other call ends the chain. */
+const SCHEMA_METHODS = new Set([
+  "catch",
+  "default",
+  "describe",
+  "extend",
+  "loose",
+  "merge",
+  "nullable",
+  "nullish",
+  "omit",
+  "optional",
+  "partial",
+  "passthrough",
+  "pick",
+  "readonly",
+  "refine",
+  "required",
+  "strict",
+  "strip",
+  "superRefine",
+]);
 
 /** The name of a non-computed key, which is an identifier or a string literal. */
 function keyName(node: ESTree.Node): string | undefined {
@@ -39,6 +64,11 @@ function unwrap(node: ESTree.Node): ESTree.Node {
   }
 
   return current;
+}
+
+/** `zod`, or one of its subpaths such as `zod/v4` or `zod/mini`. */
+function isZodModule(source: string): boolean {
+  return source === "zod" || source.startsWith("zod/");
 }
 
 function hasPaginationKey(shape: ESTree.Node | undefined): boolean {
@@ -84,6 +114,30 @@ const rule = defineRule({
     },
   },
   create(context) {
+    /** Whether the node is a `zod` import, or a same-file `const` that aliases one. */
+    function isZodReceiver(node: ESTree.Node, followed: Set<Variable>): boolean {
+      if (node.type !== "Identifier") {
+        return false;
+      }
+
+      const variable = findVariable(context.sourceCode, node);
+      const definition = variable?.defs[0];
+      if (definition?.type === "ImportBinding") {
+        return (
+          definition.parent?.type === "ImportDeclaration" &&
+          isZodModule(definition.parent.source.value)
+        );
+      }
+
+      const initializer = constInitializer(variable);
+      if (variable === undefined || initializer === undefined || followed.has(variable)) {
+        return false;
+      }
+
+      followed.add(variable);
+      return isZodReceiver(initializer, followed);
+    }
+
     function isHandWrittenLinks(node: ESTree.Node, followed: Set<Variable>): boolean {
       const current = unwrap(node);
 
@@ -103,15 +157,12 @@ const rule = defineRule({
       }
 
       const { callee } = current;
-      if (
-        callee.object.type === "Identifier" &&
-        !callee.computed &&
-        OBJECT_FACTORIES.has(keyName(callee.property) ?? "")
-      ) {
-        return hasPaginationKey(current.arguments[0]);
+      const methodName = keyName(callee.property) ?? "";
+      if (!callee.computed && OBJECT_FACTORIES.has(methodName)) {
+        return isZodReceiver(callee.object, new Set()) && hasPaginationKey(current.arguments[0]);
       }
 
-      return isHandWrittenLinks(callee.object, followed);
+      return SCHEMA_METHODS.has(methodName) && isHandWrittenLinks(callee.object, followed);
     }
 
     return {

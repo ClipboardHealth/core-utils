@@ -89,11 +89,39 @@ ruleTester.run("require-shared-pagination-links", rule, {
         export const response = z.object({ links: a });
       `,
     },
+    {
+      name: "object factory on a receiver that isn't Zod",
+      code: `
+        const builder = { object: (value: unknown) => value };
+
+        export const document = { links: builder.object({ next: "/users?page[cursor]=b" }) };
+      `,
+    },
+    {
+      name: "parse result of a hand-written object",
+      code: `
+        import { z } from "zod";
+
+        export const response = z.object({ links: z.object({ next: z.string() }).parse(data) });
+      `,
+    },
+    {
+      name: "safeParse result of a same-file constant",
+      code: `
+        import { z } from "zod";
+
+        const parsed = z.object({ next: z.string() }).safeParse(data);
+
+        export const response = z.object({ links: parsed });
+      `,
+    },
   ],
   invalid: [
     {
       name: "direct object",
       code: `
+        import { z } from "zod";
+
         export const response = z.object({
           links: z.object({ next: z.string().optional(), prev: z.string().optional() }),
         });
@@ -102,22 +130,56 @@ ruleTester.run("require-shared-pagination-links", rule, {
     },
     {
       name: "chained .optional()",
-      code: `export const response = z.object({ links: z.object({ nextCursor: z.string() }).optional() });`,
+      code: `
+        import { z } from "zod";
+
+        export const response = z.object({ links: z.object({ nextCursor: z.string() }).optional() });
+      `,
       errors: [error],
     },
     {
       name: "chained .strict().nullish()",
-      code: `export const response = z.object({ links: z.object({ prevCursor: z.string() }).strict().nullish() });`,
+      code: `
+        import { z } from "zod";
+
+        export const response = z.object({ links: z.object({ prevCursor: z.string() }).strict().nullish() });
+      `,
       errors: [error],
     },
     {
       name: "strictObject and string-literal keys",
-      code: `export const response = z.object({ "links": z.strictObject({ "next": z.string() }) });`,
+      code: `
+        import { z } from "zod";
+
+        export const response = z.object({ "links": z.strictObject({ "next": z.string() }) });
+      `,
+      errors: [error],
+    },
+    {
+      name: "Zod v4 namespace import",
+      code: `
+        import * as zod from "zod/v4";
+
+        export const response = zod.object({ links: zod.object({ next: zod.string() }) });
+      `,
+      errors: [error],
+    },
+    {
+      name: "same-file alias of a Zod import",
+      code: `
+        import { z } from "zod";
+
+        const zod = z;
+
+        export const response = z.object({ links: zod.object({ next: zod.string() }) });
+      `,
       errors: [error],
     },
     {
       name: "same-file constant",
       code: `
+        import { z } from "zod";
+
         const paginationLinks = z.object({ next: z.string().optional(), self: z.string() });
 
         export const response = z.object({ links: paginationLinks });
@@ -127,6 +189,8 @@ ruleTester.run("require-shared-pagination-links", rule, {
     {
       name: "same-file constant with a chain on both sides",
       code: `
+        import { z } from "zod";
+
         const paginationLinks = z.object({ next: z.string() }).strict();
         const optionalLinks = paginationLinks.optional();
 
@@ -137,6 +201,8 @@ ruleTester.run("require-shared-pagination-links", rule, {
     {
       name: "shorthand property for a same-file constant",
       code: `
+        import { z } from "zod";
+
         const links = z.object({ next: z.string() });
 
         export const response = z.object({ links });
@@ -145,7 +211,11 @@ ruleTester.run("require-shared-pagination-links", rule, {
     },
     {
       name: "hand-written object extended with more fields",
-      code: `export const response = z.object({ links: z.object({ next: z.string() }).extend({ self: z.string() }) });`,
+      code: `
+        import { z } from "zod";
+
+        export const response = z.object({ links: z.object({ next: z.string() }).extend({ self: z.string() }) });
+      `,
       errors: [error],
     },
   ],
