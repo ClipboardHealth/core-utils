@@ -165,17 +165,6 @@ ruleTester.run("require-shared-pagination-links", rule, {
       errors: [error],
     },
     {
-      name: "same-file alias of a Zod import",
-      code: `
-        import { z } from "zod";
-
-        const zod = z;
-
-        export const response = z.object({ links: zod.object({ next: zod.string() }) });
-      `,
-      errors: [error],
-    },
-    {
       name: "same-file constant",
       code: `
         import { z } from "zod";

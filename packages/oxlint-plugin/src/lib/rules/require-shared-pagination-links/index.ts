@@ -1,21 +1,14 @@
 /**
  * @fileoverview Require response schemas to use `cursorPaginationLinks` for cursor pagination links.
  *
- * Reports a `links` property set to a hand-written `z.object({...})`, `z.strictObject({...})` or
- * `z.looseObject({...})` called on a `zod` import, with any of the keys `next`, `prev`, `nextCursor`
- * or `prevCursor`, also when a method chain such as `.optional()`, `.nullish()` or `.strict()`
- * follows. A `links` value that names a `const` in the same file is followed to its initializer,
- * and so is a `const` that aliases a `zod` import. Out of scope:
- * - a schema imported from another file;
- * - a factory called on anything but a `zod` import, such as another object builder;
- * - a chain that ends in a call that isn't a schema method, such as `.parse(...)`, which returns data;
- * - function wrappers, such as Zod Mini's `z.optional(z.object({...}))`;
- * - keys that are spread or computed, or added by `.extend(...)` or `.merge(...)` on a hand-written
- *   object.
+ * Reports a `links` property set to a hand-written Zod object with a pagination key, directly or
+ * through a `const` in the same file. Schemas imported from other files and function wrappers, such
+ * as Zod Mini's `z.optional(...)`, are out of scope.
  */
 import { defineRule, type ESTree, type Variable } from "@oxlint/plugins";
 
 import { findVariable } from "../../internal/findVariable";
+import { unwrap } from "../../internal/unwrap";
 
 const PAGINATION_KEYS = new Set(["next", "nextCursor", "prev", "prevCursor"]);
 const OBJECT_FACTORIES = new Set(["looseObject", "object", "strictObject"]);
@@ -49,21 +42,6 @@ function keyName(node: ESTree.Node): string | undefined {
   }
 
   return node.type === "Literal" && typeof node.value === "string" ? node.value : undefined;
-}
-
-function unwrap(node: ESTree.Node): ESTree.Node {
-  let current = node;
-
-  while (
-    current.type === "ParenthesizedExpression" ||
-    current.type === "TSAsExpression" ||
-    current.type === "TSNonNullExpression" ||
-    current.type === "TSSatisfiesExpression"
-  ) {
-    current = current.expression;
-  }
-
-  return current;
 }
 
 /** `zod`, or one of its subpaths such as `zod/v4` or `zod/mini`. */
@@ -114,34 +92,23 @@ const rule = defineRule({
     },
   },
   create(context) {
-    /** Whether the node is a `zod` import, or a same-file `const` that aliases one. */
-    function isZodReceiver(node: ESTree.Node, followed: Set<Variable>): boolean {
+    function isZodImport(node: ESTree.Node): boolean {
       if (node.type !== "Identifier") {
         return false;
       }
 
-      const variable = findVariable(context.sourceCode, node);
-      const definition = variable?.defs[0];
-      if (definition?.type === "ImportBinding") {
-        return (
-          definition.parent?.type === "ImportDeclaration" &&
-          isZodModule(definition.parent.source.value)
-        );
-      }
-
-      const initializer = constInitializer(variable);
-      if (variable === undefined || initializer === undefined || followed.has(variable)) {
-        return false;
-      }
-
-      followed.add(variable);
-      return isZodReceiver(initializer, followed);
+      const definition = findVariable(context.sourceCode, node)?.defs[0];
+      return (
+        definition?.type === "ImportBinding" &&
+        definition.parent?.type === "ImportDeclaration" &&
+        isZodModule(definition.parent.source.value)
+      );
     }
 
     function isHandWrittenLinks(node: ESTree.Node, followed: Set<Variable>): boolean {
       const current = unwrap(node);
 
-      if (current.type === "Identifier") {
+      if (current?.type === "Identifier") {
         const variable = findVariable(context.sourceCode, current);
         const initializer = constInitializer(variable);
         if (variable === undefined || initializer === undefined || followed.has(variable)) {
@@ -152,14 +119,14 @@ const rule = defineRule({
         return isHandWrittenLinks(initializer, followed);
       }
 
-      if (current.type !== "CallExpression" || current.callee.type !== "MemberExpression") {
+      if (current?.type !== "CallExpression" || current.callee.type !== "MemberExpression") {
         return false;
       }
 
       const { callee } = current;
       const methodName = keyName(callee.property) ?? "";
       if (!callee.computed && OBJECT_FACTORIES.has(methodName)) {
-        return isZodReceiver(callee.object, new Set()) && hasPaginationKey(current.arguments[0]);
+        return isZodImport(callee.object) && hasPaginationKey(current.arguments[0]);
       }
 
       return SCHEMA_METHODS.has(methodName) && isHandWrittenLinks(callee.object, followed);

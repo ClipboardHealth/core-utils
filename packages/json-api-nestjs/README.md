@@ -91,9 +91,7 @@ export const query = z
 
 ### Pagination links
 
-Describe a cursor-paginated response's `links` with `cursorPaginationLinks`, the response side of
-`cursorPaginationQuery`. It comes from both entry points, with the inferred type
-`CursorPaginationLinks`:
+Use `cursorPaginationLinks` for the `links` of a cursor-paginated response:
 
 ```ts
 import { cursorPaginationLinks } from "@clipboard-health/json-api-nestjs/v4";
@@ -105,13 +103,7 @@ export const listUsersResponse = z.object({
 });
 ```
 
-`next`, `prev`, `nextCursor` and `prevCursor` are optional strings, because the server omits a link
-it doesn't have. The schema isn't strict, so a client keeps parsing when the server adds a link, and
-an unknown key is stripped. Call `.optional()` on it when `links` may be absent, and `.extend(...)` to
-add or change a field, such as `cursorPaginationLinks.extend({ self: z.string() })`.
-
-The `require-shared-pagination-links` rule in `@clipboard-health/oxlint-plugin` reports a
-hand-written `links` schema.
+Every link is optional. To add or change one, use `.extend(...)`.
 
 ### Express query parser
 
