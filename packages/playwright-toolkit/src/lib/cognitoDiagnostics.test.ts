@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { isNil, toError } from "@clipboard-health/util-ts";
 import type { Page, Request, Response, TestInfo } from "@playwright/test";
 
@@ -55,6 +57,26 @@ describe("Cognito diagnostics", () => {
 
     expect(actual).toEqual({ redirectUrl: "https://app.example.test/dashboard" });
     expect(mockFill).toHaveBeenCalledWith("123456");
+  });
+
+  it("redacts the OTP when filling it fails", async () => {
+    const mockPage = createMockPage({
+      fill: async () => {
+        throw new Error('locator.fill: Timeout 30000ms exceeded.\n  - fill("123456")');
+      },
+      waitForUrl: async () => {
+        await Promise.resolve();
+      },
+    });
+
+    const actual = await fillOtpAndWaitForCognitoRedirect({
+      expectedUrl: /dashboard/,
+      otp: "123456",
+      page: mockPage,
+    }).catch((error: unknown) => error);
+
+    expect(inspect(actual)).toContain('fill("[redacted-number]")');
+    expect(inspect(actual)).not.toContain("123456");
   });
 
   it("continues waiting for the redirect after a successful Cognito response", async () => {
