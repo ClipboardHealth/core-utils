@@ -58,9 +58,10 @@ interface CognitoChallengeMonitor {
 }
 
 /**
- * Fills an OTP and waits for the login redirect. On failure it reports the
- * observed Cognito challenge, sanitized response/page text, current URL, and
- * an optional redacted screenshot attachment.
+ * Fills an OTP and waits for the login redirect. It returns when the URL matches
+ * and the document is parsed, so callers must then assert the product UI they
+ * need. On failure it reports the observed Cognito challenge, sanitized
+ * response/page text, current URL, and an optional redacted screenshot attachment.
  */
 export async function fillOtpAndWaitForCognitoRedirect(
   params: FillOtpAndWaitForCognitoRedirectParams,
@@ -82,7 +83,11 @@ export async function fillOtpAndWaitForCognitoRedirect(
 
   try {
     await Promise.race([
-      params.page.waitForURL(params.expectedUrl, { timeout: timeoutMs }),
+      params.page.waitForURL(params.expectedUrl, {
+        timeout: timeoutMs,
+        // An optional third-party script can hold the default `load` event open after the app renders.
+        waitUntil: "domcontentloaded",
+      }),
       waitForTerminalCognitoChallengeFailure({ attemptPromise: monitor.result }),
     ]);
     monitor.dispose();
