@@ -32,6 +32,14 @@ describe(deepFreeze, () => {
     expect(actual).toStrictEqual(input);
   });
 
+  it("freezes objects nested inside an already frozen object", () => {
+    const input = { a: Object.freeze({ b: { c: 1 } }) };
+
+    const actual = deepFreeze(input);
+
+    expect(Object.isFrozen(actual.a.b)).toBe(true);
+  });
+
   it("handles circular references", () => {
     const input: Record<string, unknown> = { a: 1 };
     input["self"] = input;
