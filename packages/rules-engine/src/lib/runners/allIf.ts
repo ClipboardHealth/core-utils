@@ -21,8 +21,10 @@ export function allIf<TInput, TOutput, TContext extends RuleContext<TInput, TOut
   return {
     runIf: (input) => allIfPredicate(input),
     run: (context: TContext) =>
-      rules
-        .filter((rule) => rule.runIf(context.input))
-        .reduce((previousContext, rule) => rule.run(previousContext), context),
+      allIfPredicate(context.input)
+        ? rules
+            .filter((rule) => rule.runIf(context.input))
+            .reduce((previousContext, rule) => rule.run(previousContext), context)
+        : context,
   };
 }
