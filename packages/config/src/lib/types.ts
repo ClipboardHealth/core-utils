@@ -39,17 +39,23 @@ export type ConfigValueForType<T, EnvironmentT extends readonly string[]> = Conf
   EnvironmentT
 >;
 
+// The tuples stop the conditional from splitting a union, such as `boolean` or an optional string,
+// into one type per member, where no override could change the default to another member.
 type ConfigValueForOutput<T, EnvironmentT extends readonly string[]> = [T] extends [
-  string | unknown[] | readonly [string, ...string[]],
+  | bigint
+  | boolean
+  | Date
+  | number
+  | string
+  | null
+  | undefined
+  | unknown[]
+  | readonly [string, ...string[]],
 ]
   ? ConfigValue<T, EnvironmentT>
-  : T extends Date
-    ? ConfigValue<Date, EnvironmentT>
-    : T extends bigint
-      ? ConfigValue<bigint, EnvironmentT>
-      : T extends Record<string, unknown>
-        ? ConfigValueMap<T, EnvironmentT>
-        : ConfigValue<T, EnvironmentT>;
+  : T extends Record<string, unknown>
+    ? ConfigValueMap<T, EnvironmentT>
+    : ConfigValue<T, EnvironmentT>;
 
 /**
  * Parameters for creating a configuration instance.
