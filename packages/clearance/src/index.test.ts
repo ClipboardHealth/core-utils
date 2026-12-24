@@ -291,6 +291,27 @@ describe("@clipboard-health/clearance", () => {
     expect(dnsLookupCount).toBe(2);
   });
 
+  it("closes the client response when the upstream drops mid-body", async () => {
+    const upstream = http.createServer((_req, res) => {
+      res.writeHead(200, { "content-length": "100" });
+      res.write("partial", () => {
+        res.destroy();
+      });
+    });
+    const upstreamPort = await listen(upstream);
+    const proxy = createClearanceServer({
+      allowedHosts: ["allowed.test"],
+      allowedPorts: [upstreamPort],
+      dnsLookup: async () => [{ address: "127.0.0.1", family: 4 }],
+      shouldBlockPrivateIps: false,
+    });
+    const proxyPort = await listen(proxy);
+
+    await expect(
+      requestThroughProxy({ path: `http://allowed.test:${upstreamPort}/`, proxyPort }),
+    ).rejects.toThrow("aborted");
+  });
+
   it("evicts expired DNS cache entries", async () => {
     let dnsLookupCount = 0;
     const upstream = http.createServer((_req, res) => {
@@ -746,6 +767,7 @@ async function requestThroughProxy(input: ProxyRequestInput): Promise<ProxyRespo
         res.on("data", (chunk: Buffer) => {
           chunks.push(chunk);
         });
+        res.once("error", reject);
         res.on("end", () => {
           resolve({
             body: Buffer.concat(chunks).toString("utf8"),
