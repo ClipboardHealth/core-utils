@@ -57,7 +57,10 @@ describe(expectToBeDefined, () => {
   });
 
   it("narrows type", () => {
-    const value: string | undefined = "test";
+    function getValue(): string | null | undefined {
+      return "test";
+    }
+    const value = getValue();
 
     expectToBeDefined(value);
 
