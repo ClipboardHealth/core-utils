@@ -25,7 +25,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    runs-on: [self-hosted, cb-ephemeral-2-cores]
+    runs-on: [self-hosted, cb-ephemeral-8-cores]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -42,7 +42,6 @@ jobs:
       - uses: ./.github/actions/setup-node
         with:
           npm_token: ${{ secrets.NPM_TOKEN }}
-          start_services: "true"
       # `projectsAffectedByDependencyUpdates: auto` narrows what `nx affected` counts for
       # package-lock.json changes, so run everything when the lockfile changed.
       - name: Choose nx affected or run-many
@@ -55,8 +54,6 @@ jobs:
       # Don't use the read-write NX_CLOUD_ACCESS_TOKEN when not on `main`, see https://nx.dev/ci/concepts/cache-security#use-a-readwrite-token-in-ci
       - run: node --run verify
       - run: npx nx "$CI_NX_COMMAND" --configuration ci --parallel 8 --targets build,lint,test
-      - run: docker compose down --volumes
-        if: always()
 
   zod-compatibility:
     if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
@@ -105,7 +102,6 @@ jobs:
       - uses: ./.github/actions/setup-node
         with:
           npm_token: ${{ secrets.NPM_TOKEN }}
-          start_services: "true"
       # `projectsAffectedByDependencyUpdates: auto` narrows what `nx affected` counts for
       # package-lock.json changes, so run everything when the lockfile changed.
       - name: Choose nx affected or run-many
@@ -123,8 +119,6 @@ jobs:
       - run: npx nx "$CI_NX_COMMAND" --configuration ci --targets lint,test
         env:
           NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
-      - run: docker compose down --volumes
-        if: always()
 
       - run: |
           git config user.name "GitHub Bot"
