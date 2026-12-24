@@ -59,6 +59,10 @@ describe(allIf, () => {
       });
     });
 
+    it("returns the received context if predicate returns false", () => {
+      expect(allIf(() => false, testRule2, testRule3).run(context)).toStrictEqual(context);
+    });
+
     it("returns the received context if no rule can be run", () => {
       expect(allIf(() => true, testRule1, testRule4).run(context)).toStrictEqual(context);
     });
