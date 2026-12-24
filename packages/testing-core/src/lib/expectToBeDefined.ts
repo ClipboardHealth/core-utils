@@ -7,6 +7,6 @@ import { isDefined } from "@clipboard-health/util-ts";
  *
  * @throws {AssertionError} for null or undefined values.
  */
-export function expectToBeDefined<T>(value: T | undefined): asserts value is T {
+export function expectToBeDefined<T>(value: T | null | undefined): asserts value is T {
   ok(isDefined(value), "Expected value to be defined, got null or undefined");
 }
