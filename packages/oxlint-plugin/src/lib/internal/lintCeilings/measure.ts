@@ -128,7 +128,12 @@ function measurementConfig(params: {
       }
 
       const rules = pickRules({ ruleNames, rules: override["rules"] });
-      return Object.keys(rules).length === 0 ? [] : [{ files: override["files"], rules }];
+      if (Object.keys(rules).length === 0) {
+        return [];
+      }
+
+      const { excludeFiles, files } = override;
+      return [{ files, rules, ...(Array.isArray(excludeFiles) ? { excludeFiles } : {}) }];
     }),
   };
 }
