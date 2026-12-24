@@ -43,12 +43,8 @@ import type { ServerJsonApiQuery } from "../types";
 export function parseQuery(query: string): ServerJsonApiQuery {
   return parse(query, {
     decoder: (item, defaultDecoder, charset, type) => {
-      const decoded = decodeURIComponent(item);
-      if (type === "value") {
-        return decoded.includes(",") ? decoded.split(",") : decoded;
-      }
-
-      return defaultDecoder(decoded, charset, type);
+      const decoded = defaultDecoder(item, charset, type);
+      return type === "value" && decoded.includes(",") ? decoded.split(",") : decoded;
     },
     ignoreQueryPrefix: true,
   });

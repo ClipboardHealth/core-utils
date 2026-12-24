@@ -83,6 +83,31 @@ describe(parseQuery, () => {
     expect(actual).toStrictEqual(expected);
   });
 
+  it.each<{ expected: ServerJsonApiQuery; input: string; name: string }>([
+    {
+      name: "decodes + as a space",
+      input: "filter[name]=Jane+Doe",
+      expected: { filter: { name: "Jane Doe" } },
+    },
+    {
+      name: "decodes %2B as a plus sign",
+      input: "filter[createdAt][gt]=2024-01-01T00:00:00%2B05:00",
+      expected: { filter: { createdAt: { gt: "2024-01-01T00:00:00+05:00" } } },
+    },
+    {
+      name: "decodes keys once",
+      input: "fields[a%2520b]=age",
+      expected: { fields: { "a%20b": "age" } },
+    },
+    {
+      name: "keeps malformed percent-encoding as is",
+      input: "filter[name]=100%",
+      expected: { filter: { name: "100%" } },
+    },
+  ])("$name", ({ input, expected }) => {
+    expect(parseQuery(input)).toStrictEqual(expected);
+  });
+
   it("parses combinations", () => {
     const [date1, date2] = ["2024-01-01", "2024-01-02"];
     const input = `fields[user]=age,dateOfBirth&filter[age]=2&filter[dateOfBirth][gt]=${date1}&filter[dateOfBirth][lt]=${date2}&filter[isActive]=true&include=articles&page[size]=10&sort=-age`;
