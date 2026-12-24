@@ -57,6 +57,36 @@ describe("Config", () => {
     });
   });
 
+  it("lets an override change a default to another member of a union type", () => {
+    const config = createConfig({
+      config: {
+        host: {
+          defaultValue: undefined,
+          description: "An optional host.",
+          overrides: { development: "localhost" },
+        },
+        isEnabled: {
+          defaultValue: false,
+          description: "A flag.",
+          overrides: { development: true },
+        },
+        timeoutMs: {
+          defaultValue: 3000,
+          description: "A timeout, or null for none.",
+          overrides: { development: null },
+        },
+      },
+      environment,
+      schema: z.object({
+        host: z.string().or(z.undefined()),
+        isEnabled: z.boolean(),
+        timeoutMs: z.number().nullable(),
+      }),
+    });
+
+    expect(config).toStrictEqual({ host: "localhost", isEnabled: true, timeoutMs: null });
+  });
+
   describe("environment variables", () => {
     const OLD_ENV = process.env;
 

@@ -51,7 +51,7 @@ function resolveConfigValue(params: ResolveConfigValueParams): unknown {
   }
 
   const override = value.overrides?.[environment];
-  if (isDefined(override)) {
+  if (override !== undefined) {
     return override;
   }
 
