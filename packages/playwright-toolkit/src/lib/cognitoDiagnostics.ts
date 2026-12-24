@@ -77,7 +77,9 @@ export async function fillOtpAndWaitForCognitoRedirect(
       .fill(params.otp);
   } catch (error: unknown) {
     monitor.dispose();
-    throw error;
+    const message = sanitizeCognitoDiagnosticText({ text: getErrorMessage(error) });
+    // oxlint-disable-next-line preserve-caught-error -- Playwright's fill error logs the OTP.
+    throw new Error(message);
   }
 
   try {
