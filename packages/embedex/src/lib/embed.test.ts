@@ -398,6 +398,30 @@ describe(embed, () => {
     ]);
   });
 
+  it.each([
+    { name: "replacement patterns", sourceCode: ["const x = '$& $$ $` $1';"], fence: "```" },
+    { name: "a four-backtick fence", sourceCode: ["const x = `", "````", "`;"], fence: "`````" },
+  ])("embeds sources containing $name verbatim", async ({ sourceCode, fence }) => {
+    await Promise.all([
+      write(paths.sources.a, [`${SOURCE_MARKER_PREFIX}${paths.destinations.n}`, ...sourceCode]),
+      write(paths.destinations.n, [`<embedex source="${paths.sources.a}">`, "</embedex>"]),
+    ]);
+
+    await embed({ sourcesGlob, cwd, write: true });
+
+    await expect(read(paths.destinations.n)).resolves.toBe(
+      [
+        `<embedex source="${paths.sources.a}">`,
+        "",
+        `${fence}ts`,
+        ...sourceCode,
+        fence,
+        "",
+        "</embedex>",
+      ].join("\n"),
+    );
+  });
+
   it("does not escape comment blocks when embedding into markdown", async () => {
     const sourceCode = ["/** hello */", "const x = 1;"];
     await Promise.all([

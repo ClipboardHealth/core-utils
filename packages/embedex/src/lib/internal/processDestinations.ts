@@ -149,10 +149,9 @@ function processDestination(params: {
     // Normalize CRLF to LF to ensure consistent processing
     sourceContent = sourceContent.replaceAll("\r\n", "\n");
 
-    updatedContent = updatedContent.replaceAll(
-      fullMatch,
-      createReplacement({ content: sourceContent, sourcePath, prefix }),
-    );
+    const replacement = createReplacement({ content: sourceContent, sourcePath, prefix });
+    // A string replacement would expand `$&`, `$$`, etc. found in the source.
+    updatedContent = updatedContent.replaceAll(fullMatch, () => replacement);
   }
 
   const paths = {
@@ -192,8 +191,12 @@ function createReplacement(
 ) {
   const { content, sourcePath, prefix } = params;
 
-  const contentHasCodeFence = content.includes("```");
-  const backticks = contentHasCodeFence ? "````" : "```";
+  // A fence must be longer than any backtick run it contains.
+  const longestFence = Math.max(
+    2,
+    ...[...content.matchAll(/`{3,}/g)].map(([backticks]) => backticks.length),
+  );
+  const backticks = "`".repeat(longestFence + 1);
   const codeFenceId = CODE_FENCE_ID_BY_FILE_EXTENSION[path.extname(sourcePath).slice(1)];
 
   // Only escape */ when embedding into comment blocks (e.g., JSDoc)
