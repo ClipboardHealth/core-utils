@@ -3,7 +3,7 @@ import type { LookupAddress } from "node:dns";
 import * as dns from "node:dns/promises";
 import * as http from "node:http";
 import * as net from "node:net";
-import type { Duplex } from "node:stream";
+import { type Duplex, pipeline } from "node:stream";
 
 import { resolveAllowlist } from "./allowlist.ts";
 import { normalizeHost, normalizeRules, parseList } from "./hostRule.ts";
@@ -473,7 +473,10 @@ async function handleHttpRequest(input: HttpRequestInput): Promise<void> {
       /* v8 ignore next @preserve */
       const statusCode = upstreamRes.statusCode ?? 502;
       res.writeHead(statusCode, stripHopByHopHeaders(upstreamRes.headers));
-      upstreamRes.pipe(res);
+      // Unlike `pipe`, `pipeline` closes the client response when the upstream drops mid-body.
+      pipeline(upstreamRes, res, () => {
+        // Both streams are already destroyed, and the status line has been sent.
+      });
     },
   );
 
