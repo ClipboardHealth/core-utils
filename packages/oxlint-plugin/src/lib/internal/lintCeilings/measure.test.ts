@@ -32,4 +32,23 @@ describe("measureFiles", () => {
       });
     },
   );
+
+  it("does not apply an override to its excluded files", () => {
+    const measurements = measureFiles({
+      files: [FILE],
+      oxlintFrom: WORKSPACE_ROOT,
+      printedConfig: {
+        overrides: [
+          { excludeFiles: ["src/big.ts"], files: ["src/**"], rules: { "max-lines": "allow" } },
+        ],
+        rules: { "max-lines": ["deny", { max: 12 }] },
+      },
+      ruleNames: ["max-lines"],
+    });
+
+    expect(measurements.get("src/big.ts")?.get("max-lines")).toStrictEqual({
+      excess: 15,
+      max: 15,
+    });
+  });
 });
