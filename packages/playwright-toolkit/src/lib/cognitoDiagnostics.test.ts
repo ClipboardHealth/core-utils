@@ -59,26 +59,6 @@ describe("Cognito diagnostics", () => {
     expect(mockFill).toHaveBeenCalledWith("123456");
   });
 
-  it("redacts the OTP when filling it fails", async () => {
-    const mockPage = createMockPage({
-      fill: async () => {
-        throw new Error('locator.fill: Timeout 30000ms exceeded.\n  - fill("123456")');
-      },
-      waitForUrl: async () => {
-        await Promise.resolve();
-      },
-    });
-
-    const actual = await fillOtpAndWaitForCognitoRedirect({
-      expectedUrl: /dashboard/,
-      otp: "123456",
-      page: mockPage,
-    }).catch((error: unknown) => error);
-
-    expect(inspect(actual)).toContain('fill("[redacted-number]")');
-    expect(inspect(actual)).not.toContain("123456");
-  });
-
   it("continues waiting for the redirect after a successful Cognito response", async () => {
     const listeners = new Map<string, (value: Request | Response) => Promise<void> | void>();
     const redirect = createDeferredPromise();
@@ -240,6 +220,26 @@ describe("Cognito diagnostics", () => {
     expect(actualError).toMatchObject({ cause: expect.any(Error) });
     expect(String((actualError as Error).cause)).not.toContain(sensitiveEmail);
     expect(String((actualError as Error).cause)).not.toContain("123456");
+  });
+
+  it("redacts the OTP when filling it fails", async () => {
+    const mockPage = createMockPage({
+      fill: async () => {
+        throw new Error('locator.fill: Timeout 30000ms exceeded.\n  - fill("123456")');
+      },
+      waitForUrl: async () => {
+        await Promise.resolve();
+      },
+    });
+
+    const actual = await fillOtpAndWaitForCognitoRedirect({
+      expectedUrl: /dashboard/,
+      otp: "123456",
+      page: mockPage,
+    }).catch((error: unknown) => error);
+
+    expect(inspect(actual)).toContain('fill("[redacted-number]")');
+    expect(inspect(actual)).not.toContain("123456");
   });
 });
 
