@@ -7,6 +7,7 @@ TypeScript-friendly utilities for adhering to the [JSON:API](https://jsonapi.org
 - [Install](#install)
 - [Usage](#usage)
   - [Query helpers](#query-helpers)
+  - [Pagination links](#pagination-links)
   - [Express query parser](#express-query-parser)
   - [oRPC procedures](#orpc-procedures)
     - [Differences from qs](#differences-from-qs)
@@ -87,6 +88,22 @@ export const query = z
 ```
 
 </embedex>
+
+### Pagination links
+
+Use `cursorPaginationLinks` for the `links` of a cursor-paginated response:
+
+```ts
+import { cursorPaginationLinks } from "@clipboard-health/json-api-nestjs/v4";
+import { z } from "zod/v4";
+
+export const listUsersResponse = z.object({
+  data: z.array(user),
+  links: cursorPaginationLinks,
+});
+```
+
+Every link is optional. To add or change one, use `.extend(...)`.
 
 ### Express query parser
 
