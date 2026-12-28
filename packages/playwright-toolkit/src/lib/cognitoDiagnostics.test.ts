@@ -59,6 +59,25 @@ describe("Cognito diagnostics", () => {
     expect(mockFill).toHaveBeenCalledWith("123456");
   });
 
+  it("returns once the redirect lands even when the page load event never fires", async () => {
+    const mockPage = createMockPage({
+      waitForUrl: async (_url, options) => {
+        if ((options?.waitUntil ?? "load") === "load") {
+          throw new Error("page.waitForURL: Timeout 30000ms exceeded.");
+        }
+      },
+    });
+
+    await expect(
+      fillOtpAndWaitForCognitoRedirect({
+        expectedUrl: /dashboard/,
+        expectedUrlTimeoutMs: 10,
+        otp: "123456",
+        page: mockPage,
+      }),
+    ).resolves.toEqual({ redirectUrl: "https://app.example.test/dashboard" });
+  });
+
   it("continues waiting for the redirect after a successful Cognito response", async () => {
     const listeners = new Map<string, (value: Request | Response) => Promise<void> | void>();
     const redirect = createDeferredPromise();
@@ -247,7 +266,7 @@ function createMockPage(params: {
   fill?: (value: string) => Promise<void> | void;
   listeners?: Map<string, (value: Request | Response) => Promise<void> | void>;
   url?: string;
-  waitForUrl: () => Promise<void>;
+  waitForUrl: (...args: Parameters<Page["waitForURL"]>) => Promise<void>;
 }): Page {
   const listeners = params.listeners ?? new Map();
 
@@ -275,7 +294,7 @@ function createMockPage(params: {
       async () => await Promise.resolve(Buffer.from("screenshot")),
     ),
     url: vi.fn<() => string>(() => params.url ?? "https://app.example.test/dashboard"),
-    waitForURL: vi.fn<() => Promise<void>>(params.waitForUrl),
+    waitForURL: vi.fn<Page["waitForURL"]>(params.waitForUrl),
   } as unknown as Page;
 }
 

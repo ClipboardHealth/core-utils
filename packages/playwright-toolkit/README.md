@@ -268,7 +268,10 @@ await fillOtpAndWaitForCognitoRedirect({
   otp,
   expectedUrl: /\/dashboard/,
 });
+await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 ```
+
+The helper returns when the URL matches and the document is parsed. It does not wait for the `load` event, because an optional third-party script can hold that event open after the app has rendered. Assert the product UI the test needs after it returns.
 
 On failure, the error includes the sanitized Cognito request summary, response or request-failure detail, current URL, and visible page-text sample. When `testInfo` is provided, it attaches a redacted screenshot. `sanitizeCognitoDiagnosticText` and `isCognitoOtpChallengeRequest` are public for repository-specific login flows.
 
