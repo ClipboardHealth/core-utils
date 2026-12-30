@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/eslint-config",
-  "version": "9.12.5",
+  "version": "9.12.6",
   "description": "Our ESLint configuration.",
   "keywords": [
     "config",
