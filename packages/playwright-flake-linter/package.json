@@ -24,7 +24,7 @@
     "access": "public"
   },
   "dependencies": {
-    "glob": "15.0.10",
+    "glob": "15.0.14",
     "tslib": "2.8.1",
     "typescript": "6.0.3"
   }
