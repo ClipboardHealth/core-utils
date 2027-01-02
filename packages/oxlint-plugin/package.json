@@ -1,6 +1,6 @@
 {
   "name": "@clipboard-health/oxlint-plugin",
-  "version": "1.19.10",
+  "version": "1.19.11",
   "description": "Clipboard's Oxlint plugin.",
   "keywords": [
     "oxlint",
